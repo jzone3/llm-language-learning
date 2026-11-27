@@ -94,8 +94,10 @@ export function SignupForm({ hero, demo }: { hero?: React.ReactNode; demo?: Reac
     } catch {
       throw new Error("Couldn't reach the server — check your connection and try again.");
     }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : friendlyStatus(res.status));
+    const data = await res.json().catch(() => null);
+    const isObject = typeof data === "object" && data !== null && !Array.isArray(data);
+    if (!res.ok) throw new Error(isObject && typeof data.error === "string" ? data.error : friendlyStatus(res.status));
+    if (!isObject) throw new Error(friendlyStatus(502));
     return data;
   }
 
@@ -396,7 +398,7 @@ export function SignupForm({ hero, demo }: { hero?: React.ReactNode; demo?: Reac
             type="button"
             onClick={resendCode}
             disabled={loading || resendIn > 0}
-            className="rounded-sm underline underline-offset-4 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:no-underline disabled:opacity-60"
+            className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:no-underline disabled:opacity-60"
           >
             {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
           </button>{" "}
@@ -405,7 +407,7 @@ export function SignupForm({ hero, demo }: { hero?: React.ReactNode; demo?: Reac
             type="button"
             onClick={changeNumber}
             disabled={loading}
-            className="rounded-sm underline underline-offset-4 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-60"
+            className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 disabled:opacity-60"
           >
             Use a different number
           </button>
