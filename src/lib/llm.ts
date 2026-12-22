@@ -9,6 +9,7 @@ const EXAMPLE_GUIDANCE: Record<string, string> = {
   pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Illustrate the specific sense and register in the gloss, not a different meaning of the same word. Use correct accents and natural articles where appropriate. Inflect single words as needed; show fixed expressions as they are used in conversation. For obrigado, use the form in the entry. Translate the whole example into natural English.",
   fr: " Write idiomatic everyday French as used in France, not a literal translation from English. Use the target in one of its glossed senses and match its register. Use natural articles and inflect the target word as needed. Give the English meaning of the whole example.",
   ru: " Treat parenthetical notes in the target term as sense labels, not words to reproduce. Use the intended sense in an idiomatic Russian sentence, inflecting naturally and using ё where appropriate. Translate the whole sentence into natural English.",
+  he: " Write natural, everyday modern Israeli Hebrew without niqqud (except where needed to disambiguate, such as שָׁם), not literary Hebrew or a word-for-word translation from English. Use the target in its glossed sense and register, inflecting verbs and adjectives naturally (and pairing אף פעם with לא). Translate the whole example into natural English.",
 };
 
 const SCENE_GUIDANCE: Record<string, string> = {
@@ -16,6 +17,7 @@ const SCENE_GUIDANCE: Record<string, string> = {
   pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Match the sense and register in the gloss, and make sure a natural form of the target fits the blank.",
   zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin, and natural measure words where applicable.",
   ru: " Write idiomatic everyday Russian, using ё where appropriate. Treat parenthetical notes in the target term as sense labels, not words to reproduce. Choose familiar collocations and cues that distinguish the intended sense and register: for example, distinguish having something from eating it, and going somewhere on foot from arriving there. Use the target's natural inflected form before blanking it; don't make the blank a grammar exercise.",
+  he: " Write natural, everyday modern Israeli Hebrew without niqqud and match the register of the gloss.",
 };
 
 const READING_SYSTEMS: Record<string, string> = {
@@ -112,6 +114,7 @@ const REVIEW_GUIDANCE: Record<string, string> = {
   pt: " For Portuguese review, check the vocabulary meaning, not grammar: accept obrigado and obrigada for thanking, and accept equivalents in Brazilian Portuguese that fit the English clue. Do not mark a different word correct just because the only difference is an accent (e.g. avó for avô).",
   fr: " Accept valid gender variants where the English prompt does not specify gender (e.g. amie for ami), optional articles on nouns, and oe for œ. Do not treat a distinct French word with the wrong meaning (e.g. non for nom) as a typo.",
   ru: " Grade vocabulary, not grammar: accept the dictionary form or a recognizable inflection, е for ё, and natural synonyms that fit the clue (e.g. круто and классно for an informal 'cool!'). Parenthetical sense labels are not part of the answer.",
+  he: " For Hebrew review, check only the target vocabulary, not sentence grammar. Accept Hebrew script (with or without niqqud, and standard ktiv male/haser spelling variants like בלגן/בלאגן) or common Latin transliterations (e.g. ch/kh/h for ח/כ, ts/tz for צ, v/w for וו). Accept valid gender/number inflections when gender is unspecified (e.g. אני לא מבין / אני לא מבינה) and common spoken Israeli equivalents that fit the clue (e.g. פה for כאן, אוטו for מכונית). Do not count a different Hebrew word with another meaning as a typo.",
 };
 
 const NO_IDEA_GUIDANCE: Record<string, string> = {
