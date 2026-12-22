@@ -4,6 +4,9 @@ import { prisma } from "@/lib/db";
 import { sendLesson } from "@/lib/engine";
 import { sendWhatsApp } from "@/lib/whatsapp";
 
+// first lesson may generate word images (~10s each, in parallel) before responding
+export const maxDuration = 60;
+
 const bodySchema = z.object({
   phone: z.string(),
   token: z.string().min(1),
@@ -73,15 +76,20 @@ export async function POST(request: NextRequest) {
   });
 
   let firstLessonSent = false;
+  // The welcome is free-form and fails outside the 24h window (the learner has
+  // only ever received the verify-code template); it must not block the lesson.
   try {
     await sendWhatsApp({
       userId: user.id,
       to: user.phone,
-      body: `🎉 You're in! Level: ${level}. Here's your first quiz — reply by text or voice note, and the feedback teaches you each word. Tomorrow morning's quiz builds your streak.`,
+      body: `🎉 You're in! Level: ${level}. Here's your first quiz — guess freely and reply by text or voice note. The feedback teaches you each word, and tomorrow morning's quiz builds your streak. Reply STOP anytime.`,
       kind: "other",
     });
-    await sendLesson(updated, { includeNewWords: true });
-    firstLessonSent = true;
+  } catch (err) {
+    console.error("welcome send failed", err);
+  }
+  try {
+    firstLessonSent = Boolean(await sendLesson(updated, { includeNewWords: true }));
   } catch (err) {
     console.error("first lesson send failed", err);
   }
