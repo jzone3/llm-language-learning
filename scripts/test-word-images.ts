@@ -1,0 +1,87 @@
+// Run against a local Postgres seeded with prisma/seed.ts: DATABASE_URL=... npx tsx scripts/test-word-images.ts
+// Fakes OpenAI and Vercel Blob with a local server; checks style-B prompts, cross-language sharing and fallbacks.
+import http from "node:http";
+
+const calls = { responses: 0, images: 0, blobs: [] as string[], prompts: [] as string[] };
+let sceneMode: "nod" | "refuse" | "fail" = "nod";
+
+const server = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const url = new URL(req.url!, "http://x");
+    if (url.pathname.endsWith("/responses")) {
+      calls.responses++;
+      if (sceneMode === "fail") { res.writeHead(500); return res.end("{}"); }
+      const scene = sceneMode === "refuse"
+        ? { scene: "NOD_REFUSE a beagle asleep on a red doghouse", wash: "soft lavender", nod: "Snoopy" }
+        : { scene: "a huge pile of cash in a storage unit", wash: "light green", nod: "Breaking Bad" };
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ id: "r", object: "response", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "```json\n" + JSON.stringify(scene) + "\n```", annotations: [] }] }] }));
+    }
+    if (url.pathname.endsWith("/images/generations")) {
+      calls.images++;
+      const prompt = JSON.parse(body).prompt as string;
+      calls.prompts.push(prompt);
+      if (prompt.includes("NOD_REFUSE")) {
+        res.writeHead(400, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ error: { message: "Your request was rejected by the safety system.", type: "image_generation_user_error", code: "moderation_blocked" } }));
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ created: 1, data: [{ b64_json: Buffer.from("fakejpeg").toString("base64") }] }));
+    }
+    // Vercel Blob put
+    const pathname = url.searchParams.get("pathname") ?? url.pathname.slice(1);
+    calls.blobs.push(pathname);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ url: `https://blob.test/${pathname}`, downloadUrl: `https://blob.test/${pathname}`, pathname, contentType: "image/jpeg", contentDisposition: "inline" }));
+  });
+});
+
+async function main() {
+  await new Promise<void>((r) => server.listen(4555, r));
+  process.env.OPENAI_BASE_URL = "http://localhost:4555/v1";
+  process.env.OPENAI_API_KEY = "test";
+  process.env.VERCEL_BLOB_API_URL = "http://localhost:4555";
+  process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store_test";
+  const { getOrCreateWordImageUrl } = await import("../src/lib/images");
+  const { prisma } = await import("../src/lib/db");
+  const check = (ok: boolean, msg: string) => { console.log(`${ok ? "PASS" : "FAIL"} ${msg}`); if (!ok) process.exitCode = 1; };
+
+  await prisma.word.updateMany({ data: { imageUrl: null } });
+  const money = await prisma.word.findMany({ where: { translation: { equals: "money", mode: "insensitive" } } });
+  console.log(`"money" words: ${money.map((w) => w.language).join(",")}`);
+  // one language has an old tldraw-style image cached
+  await prisma.word.update({ where: { id: money[1].id }, data: { imageUrl: "https://blob.test/word-images/de/old.jpg" } });
+
+  const url1 = await getOrCreateWordImageUrl(money[0]);
+  check(calls.responses === 1 && calls.images === 1 && calls.blobs.length === 1, `first language generates once (responses=${calls.responses}, images=${calls.images}, blobs=${calls.blobs.length})`);
+  check(url1.includes("/word-images/sketch-v2/word-money-"), `blob keyed by meaning: ${url1}`);
+  check(calls.prompts[0].includes("pile of cash") && calls.prompts[0].includes("light green watercolor wash"), "prompt uses designed scene and wash");
+  const after = await prisma.word.findMany({ where: { id: { in: money.map((w) => w.id) } } });
+  check(after.every((w) => w.imageUrl === url1), "every language's 'money' word now shares the URL (old style replaced)");
+  for (const w of after) await getOrCreateWordImageUrl(w);
+  check(calls.images === 1 && calls.responses === 1, "other languages reuse it without new calls");
+
+  // reuse when only one row cached: clear the others, then ask for another language
+  await prisma.word.updateMany({ where: { id: { in: money.slice(1).map((w) => w.id) } }, data: { imageUrl: null } });
+  const w2 = (await prisma.word.findUnique({ where: { id: money[2].id } }))!;
+  const url2 = await getOrCreateWordImageUrl(w2);
+  check(url2 === url1 && calls.images === 1, "uncached language picks up the shared image from another language");
+
+  sceneMode = "refuse";
+  const sleep = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "to sleep" } });
+  const url3 = await getOrCreateWordImageUrl(sleep);
+  check(calls.images === 3 && !calls.prompts[2].includes("NOD_REFUSE") && calls.prompts[2].includes("pale sky-blue"), "refused nod retries with a plain scene");
+  check(url3.includes("/word-images/sketch-v2/word-to-sleep-"), `refusal path still stores image: ${url3}`);
+
+  sceneMode = "fail";
+  const coffee = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "coffee" } });
+  const before = calls.images;
+  await getOrCreateWordImageUrl(coffee);
+  check(calls.images === before + 1 && calls.prompts.at(-1)!.includes('the concept "coffee"'), "scene-design failure falls back to plain scene");
+
+  await prisma.$disconnect();
+  server.close();
+}
+main();

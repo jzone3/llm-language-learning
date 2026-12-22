@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import { put } from "@vercel/blob";
 import type { User, Word } from "@prisma/client";
@@ -7,31 +8,74 @@ import { sendWhatsAppImage } from "./whatsapp";
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL ?? "gpt-image-1";
+const SCENE_MODEL = process.env.OPENAI_IMAGE_SCENE_MODEL ?? "gpt-4.1-mini";
 const IMAGE_SIZE = "1024x1024";
 
+/** Bump to regenerate every cached illustration in a new look; older blobs are ignored. */
+const IMAGE_STYLE = "sketch-v2";
+
 export type ImageWord = Pick<Word, "term" | "translation" | "kind" | "language">;
+
+/** What the picture shows: a short scene description and the watercolor wash that suits it. */
+export type ImageScene = { scene: string; wash: string; nod: string | null };
 
 /** Env kill-switch: `WORD_IMAGES=off` disables image generation and sending for everyone. */
 export function wordImagesEnabled(): boolean {
   return (process.env.WORD_IMAGES ?? "on").toLowerCase() !== "off";
 }
 
-export function wordImagePrompt(word: ImageWord): string {
-  const subject =
+function plainScene(word: Pick<Word, "translation" | "kind">): ImageScene {
+  const scene =
     word.kind === "word"
-      ? `the concept "${word.translation}"`
-      : `the everyday situation in which someone would say "${word.translation}" (a tiny scene with one or two simple stick-figure-style people)`;
+      ? `a clear, slightly playful picture of the concept "${word.translation}"`
+      : `a tiny everyday scene in which someone would say "${word.translation}", with one or two simple people`;
+  return { scene, wash: "pale sky-blue", nod: null };
+}
+
+const SCENE_SYSTEM = [
+  "You art-direct one illustration per vocabulary item for a language-learning app.",
+  "Start from the most obvious, simple picture of the meaning, the one a learner would guess in a second (e.g. happy: a big smiling face; house: a plain little house; to dance: one person dancing). Keep it to one subject or a tiny scene.",
+  "Then, only where it fits naturally, add one subtle if-you-know-you-know pop-culture nod as a small detail: a signature outfit, prop, pose or background element. Pick either a super-classic reference almost everyone knows or something big in pop culture in the past 12 months (search the web to check what is current). A referenced person should look like them, drawn as a simple friendly caricature.",
+  "The nod must never become the subject or change what the picture is about (a house lifted by balloons reads as floating, not house; a time-machine car reads as teleportation, not car). If in doubt, leave the nod out. Never make it mean, sexual or tragic.",
+  "No text, letters, numbers, signs, logos or speech bubbles in the scene.",
+  "Also pick the soft watercolor wash color that suits the scene (e.g. pale sky-blue, warm coral, icy teal, soft lavender, light green, sunny yellow).",
+  'Reply with only a JSON object: {"scene": "<one or two plain sentences describing exactly what to draw>", "wash": "<color>", "nod": "<the reference, or null>"}',
+].join(" ");
+
+/** Ask an LLM (with web search for timely references) to design the scene; falls back to a plain scene. */
+export async function designWordScene(word: Pick<Word, "translation" | "kind">): Promise<ImageScene> {
+  try {
+    const res = await openai.responses.create({
+      model: SCENE_MODEL,
+      tools: [{ type: "web_search", search_context_size: "low" }],
+      instructions: SCENE_SYSTEM,
+      input: `Meaning to illustrate (${word.kind}): "${word.translation}"`,
+    });
+    const json = res.output_text.match(/\{[\s\S]*\}/)?.[0];
+    const parsed = JSON.parse(json ?? "{}") as Partial<ImageScene>;
+    if (typeof parsed.scene !== "string" || !parsed.scene.trim()) throw new Error("scene missing");
+    return {
+      scene: parsed.scene.trim(),
+      wash: typeof parsed.wash === "string" && parsed.wash.trim() ? parsed.wash.trim() : "pale sky-blue",
+      nod: typeof parsed.nod === "string" && parsed.nod.trim() && parsed.nod !== "null" ? parsed.nod.trim() : null,
+    };
+  } catch (err) {
+    console.error(`word image scene design failed for "${word.translation}", using a plain scene`, err);
+    return plainScene(word);
+  }
+}
+
+export function wordImagePrompt(scene: ImageScene): string {
   return [
-    `A super simple tldraw-style whiteboard doodle of ${subject}.`,
-    "Hand-drawn look: loose, slightly wobbly black marker outlines, a few flat fills in 2-3 bright colors, no shading or gradients.",
-    "One central subject, lots of empty space, plain white background.",
-    "Absolutely no text, letters, numbers, labels, speech bubbles, or captions anywhere in the image.",
+    `A clean, confident pencil sketch of ${scene.scene.trim().replace(/[.\s]*$/, ".")}`,
+    "Crisp dark graphite outlines that read clearly at phone size, minimal hatching only in the darkest areas, an occasional light watercolor tint on a key object.",
+    `Behind the subject, a loose, irregular ${scene.wash} watercolor wash shaded around whatever is going on (not always a circle), with soft bleeding edges.`,
+    "Pure flat white background everywhere else, no paper texture, no border. Simple, friendly sketchbook illustration: not photorealistic, not anime or manga (no big glossy eyes), faces kept simple, no detailed painted scenery. Centered, generous white space.",
+    "Absolutely no text, letters, numbers, signs, logos, labels, speech bubbles, or captions anywhere in the image.",
   ].join(" ");
 }
 
-/** Generate an illustration for a word with OpenAI Images. Returns the encoded bytes. */
-export async function generateWordImage(word: ImageWord): Promise<{ data: Buffer; contentType: string }> {
-  const prompt = wordImagePrompt(word);
+async function renderImage(prompt: string): Promise<{ data: Buffer; contentType: string }> {
   const isGptImage = IMAGE_MODEL.startsWith("gpt-image");
   const res = await openai.images.generate(
     isGptImage
@@ -62,24 +106,68 @@ export async function generateWordImage(word: ImageWord): Promise<{ data: Buffer
 }
 
 /**
- * Return the cached public URL for a word's illustration, generating and
- * uploading it to Vercel Blob on first use. Generated once per word, shared by all users.
+ * Generate an illustration for a word with OpenAI Images. Returns the encoded bytes.
+ * If the image model refuses a pop-culture scene (e.g. a copyrighted character), retries with a plain scene.
+ */
+export async function generateWordImage(
+  word: Pick<Word, "translation" | "kind">
+): Promise<{ data: Buffer; contentType: string; scene: ImageScene }> {
+  const scene = await designWordScene(word);
+  try {
+    return { ...(await renderImage(wordImagePrompt(scene))), scene };
+  } catch (err) {
+    if (!scene.nod || !(err instanceof OpenAI.APIError) || err.status !== 400) throw err;
+    console.warn(`word image for "${word.translation}" refused with nod "${scene.nod}", retrying plain`, err.message);
+    const plain = plainScene(word);
+    return { ...(await renderImage(wordImagePrompt(plain))), scene: plain };
+  }
+}
+
+/** Words in every language that share a meaning share one illustration. */
+function sameMeaning(word: Pick<Word, "translation" | "kind">) {
+  return { translation: { equals: word.translation.trim(), mode: "insensitive" as const }, kind: word.kind };
+}
+
+function isCurrentStyle(url: string | null | undefined): url is string {
+  return Boolean(url?.includes(`/word-images/${IMAGE_STYLE}/`));
+}
+
+function meaningBlobPath(word: Pick<Word, "translation" | "kind">, ext: string): string {
+  const key = `${word.kind}:${word.translation.trim().toLowerCase()}`;
+  const slug = key.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const hash = createHash("sha256").update(key).digest("hex").slice(0, 10);
+  return `word-images/${IMAGE_STYLE}/${slug}-${hash}.${ext}`;
+}
+
+/**
+ * Return the cached public URL for a word's illustration, generating and uploading it to
+ * Vercel Blob on first use. One image per meaning (English translation + kind), shared by
+ * every language and user.
  */
 export async function getOrCreateWordImageUrl(word: Word): Promise<string> {
-  if (word.imageUrl) return word.imageUrl;
+  if (isCurrentStyle(word.imageUrl)) return word.imageUrl;
 
   const fresh = await prisma.word.findUnique({ where: { id: word.id }, select: { imageUrl: true } });
-  if (fresh?.imageUrl) return fresh.imageUrl;
+  if (isCurrentStyle(fresh?.imageUrl)) return fresh.imageUrl;
+
+  const shared = await prisma.word.findFirst({
+    where: { ...sameMeaning(word), imageUrl: { contains: `/word-images/${IMAGE_STYLE}/` } },
+    select: { imageUrl: true },
+  });
+  if (isCurrentStyle(shared?.imageUrl)) {
+    await prisma.word.update({ where: { id: word.id }, data: { imageUrl: shared.imageUrl } });
+    return shared.imageUrl;
+  }
 
   const { data, contentType } = await generateWordImage(word);
   const ext = contentType === "image/png" ? "png" : "jpg";
-  const blob = await put(`word-images/${word.language}/${word.id}.${ext}`, data, {
+  const blob = await put(meaningBlobPath(word, ext), data, {
     access: "public",
     contentType,
     addRandomSuffix: false,
     allowOverwrite: true,
   });
-  await prisma.word.update({ where: { id: word.id }, data: { imageUrl: blob.url } });
+  await prisma.word.updateMany({ where: sameMeaning(word), data: { imageUrl: blob.url } });
   return blob.url;
 }
 
