@@ -15,7 +15,7 @@ const server = http.createServer((req, res) => {
       if (body.includes("input_image")) {
         checks++;
         const ok = sceneMode !== "takeover";
-        const review = { obvious: ok, distracting: !ok, fix: ok ? null : "remove the balloons" };
+        const review = { ok, fix: ok ? null : "remove the balloons" };
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({ id: "c", object: "response", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(review), annotations: [] }] }] }));
       }
@@ -71,7 +71,7 @@ async function main() {
   check(calls.responses === 1 && calls.images === 1 && calls.blobs.length === 1, `first language generates once (responses=${calls.responses}, images=${calls.images}, blobs=${calls.blobs.length})`);
   check(url1.includes("/word-images/sketch-v2/word-money-"), `blob keyed by meaning: ${url1}`);
   check(calls.prompts[0].includes("pile of cash") && calls.prompts[0].includes("light green watercolor wash"), "prompt uses designed scene and wash");
-  check(calls.edits.length === 1 && calls.edits[0].startsWith('Redraw this illustration of "money" simpler') && calls.edits[0].includes("nods to Breaking Bad"), "pass 1 edits the draw simpler and consistent");
+  check(checks === 2 && calls.edits.length === 0, "both review passes run; a clean review keeps the draw untouched");
   const after = await prisma.word.findMany({ where: { id: { in: money.map((w) => w.id) } } });
   check(after.every((w) => w.imageUrl === url1), "every language's 'money' word now shares the URL (old style replaced)");
   for (const w of after) await getOrCreateWordImageUrl(w);
@@ -95,13 +95,13 @@ async function main() {
   await getOrCreateWordImageUrl(coffee);
   check(calls.images === before + 1 && calls.prompts.at(-1)!.includes('the concept "coffee"'), "scene-design failure falls back to plain scene");
 
-  check(checks === 3 && calls.edits.length === 3, `every image is simplified and reviewed once (checks=${checks}, edits=${calls.edits.length})`);
+  check(checks === 6 && calls.edits.length === 0, `every image gets both reviews, no needless edits (checks=${checks}, edits=${calls.edits.length})`);
 
   sceneMode = "takeover";
   const house = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "house / home" } });
   const n = calls.images;
   const houseUrl = await getOrCreateWordImageUrl(house);
-  check(calls.images === n + 1 && calls.edits.length === 5 && calls.edits.at(-1)!.startsWith('Edit this illustration of "house / home": remove the balloons'), "review that finds a problem runs a fix edit");
+  check(calls.images === n + 1 && calls.edits.length === 2 && calls.edits.every((e) => e.startsWith('Edit this illustration of "house / home": remove the balloons')), "each review that finds a problem runs its fix edit");
   const fr = await prisma.word.findFirstOrThrow({ where: { language: "fr", translation: "house" } });
   check(fr.imageUrl === houseUrl && houseUrl.includes("/word-house-"), "'house' (fr) shares the 'house / home' (es) image");
 
