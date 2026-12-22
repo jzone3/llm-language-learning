@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import OpenAI from "openai";
+import OpenAI, { toFile } from "openai";
 import { put } from "@vercel/blob";
 import type { User, Word } from "@prisma/client";
 import { prisma } from "./db";
@@ -65,13 +65,29 @@ export async function designWordScene(word: Pick<Word, "translation" | "kind">):
   }
 }
 
-export function wordImagePrompt(scene: ImageScene): string {
+/** The house look every pass enforces: gray graphite linework, one watercolor wash, white background, glanceable. */
+function styleRules(wash: string): string {
   return [
-    `A clean, confident pencil sketch of ${scene.scene.trim().replace(/[.\s]*$/, ".")}`,
-    "Crisp dark graphite outlines that read clearly at phone size, minimal hatching only in the darkest areas, an occasional light watercolor tint on a key object.",
-    `Behind the subject, a loose, irregular ${scene.wash} watercolor wash shaded around whatever is going on (not always a circle), with soft bleeding edges.`,
-    "Pure flat white background everywhere else, no paper texture, no border. Simple, friendly sketchbook illustration: not photorealistic, not anime or manga (no big glossy eyes), faces kept simple, no detailed painted scenery. Centered, generous white space.",
+    "Clean, confident pencil sketch: crisp dark gray graphite outlines that read clearly at phone size, minimal hatching only in the darkest areas.",
+    `All linework and shading in gray graphite; the only color is one loose, irregular ${wash} watercolor wash behind the subject, shaded around whatever is going on (not always a circle), with soft bleeding edges.`,
+    "Pure flat white background everywhere else, no paper texture, no border.",
+    "Glanceable: one main subject, as few details as possible, generous white space. Not photorealistic, not anime or manga, simple faces.",
     "Absolutely no text, letters, numbers, signs, logos, labels, speech bubbles, or captions anywhere in the image.",
+  ].join(" ");
+}
+
+export function wordImagePrompt(scene: ImageScene): string {
+  return `A pencil sketch of ${scene.scene.trim().replace(/[.\s]*$/, ".")} ${styleRules(scene.wash)}`;
+}
+
+/** Pass 1: simplify and make consistent, editing the first draw. */
+export function simplifyPrompt(word: Pick<Word, "translation">, scene: ImageScene): string {
+  return [
+    `Redraw this illustration of "${word.translation}" simpler and in the house style.`,
+    "Keep the same main subject and composition" + (scene.nod ? ` and the one small detail that nods to ${scene.nod}.` : "."),
+    `Remove every detail that does not help show "${word.translation}" at a glance: background objects, extra props, clutter, texture.`,
+    "Turn any colored linework or colored fills into gray graphite.",
+    styleRules(scene.wash),
   ].join(" ");
 }
 
@@ -105,18 +121,37 @@ async function renderImage(prompt: string): Promise<{ data: Buffer; contentType:
   };
 }
 
-/**
- * Generate an illustration for a word with OpenAI Images. Returns the encoded bytes.
- * If the image model refuses a pop-culture scene (e.g. a copyrighted character), retries with a plain scene.
- */
-/**
- * Ask a vision model whether a learner would guess the meaning from the picture alone, without
- * knowing the reference. Fails open (returns true) so a checker outage never blocks images.
- */
-export async function imageShowsMeaning(
+const isGptImage = () => IMAGE_MODEL.startsWith("gpt-image");
+
+async function editImage(
   image: { data: Buffer; contentType: string },
-  word: Pick<Word, "translation" | "kind">
-): Promise<boolean> {
+  prompt: string
+): Promise<{ data: Buffer; contentType: string }> {
+  const res = await openai.images.edit({
+    model: IMAGE_MODEL,
+    image: await toFile(image.data, image.contentType === "image/png" ? "word.png" : "word.jpg", { type: image.contentType }),
+    prompt,
+    n: 1,
+    size: IMAGE_SIZE,
+    quality: "low",
+    output_format: "jpeg",
+    output_compression: 80,
+  });
+  const b64 = res.data?.[0]?.b64_json;
+  if (!b64) throw new Error(`OpenAI image edit response had no b64_json (model ${IMAGE_MODEL})`);
+  return { data: Buffer.from(b64, "base64"), contentType: "image/jpeg" };
+}
+
+export type ImageReview = { obvious: boolean; distracting: boolean; fix: string | null };
+
+/**
+ * Pass 2: a vision model checks the picture is obviously the meaning and nothing distracts from it.
+ * Fails open (no fix) so a reviewer outage never blocks images.
+ */
+export async function reviewWordImage(
+  image: { data: Buffer; contentType: string },
+  word: Pick<Word, "translation">
+): Promise<ImageReview> {
   try {
     const res = await openai.responses.create({
       model: SCENE_MODEL,
@@ -126,7 +161,11 @@ export async function imageShowsMeaning(
           content: [
             {
               type: "input_text",
-              text: `A language learner sees this picture next to a new vocabulary item. Without knowing any pop-culture reference in it, would they immediately read it as "${word.translation}" and not as something else? Reply with only a JSON object: {"clear": true|false, "reads_as": "<what it mostly looks like>"}`,
+              text: [
+                `A language learner sees this picture next to a new vocabulary item meaning "${word.translation}".`,
+                "Without knowing any pop-culture reference in it, is it obvious at a glance that it shows that meaning (not something else)? Is anything distracting: clutter, extra objects, colored linework, a style other than gray pencil with one watercolor wash, text?",
+                'Reply with only a JSON object: {"obvious": true|false, "distracting": true|false, "fix": "<one short edit instruction that would fix it, or null>"}',
+              ].join(" "),
             },
             {
               type: "input_image",
@@ -137,38 +176,60 @@ export async function imageShowsMeaning(
         },
       ],
     });
-    const parsed = JSON.parse(res.output_text.match(/\{[\s\S]*\}/)?.[0] ?? "{}") as { clear?: unknown; reads_as?: unknown };
-    if (parsed.clear === false) {
-      console.warn(`word image for "${word.translation}" reads as "${String(parsed.reads_as)}", redrawing plain`);
-      return false;
-    }
-    return true;
+    const parsed = JSON.parse(res.output_text.match(/\{[\s\S]*\}/)?.[0] ?? "{}") as Partial<ImageReview>;
+    return {
+      obvious: parsed.obvious !== false,
+      distracting: parsed.distracting === true,
+      fix: typeof parsed.fix === "string" && parsed.fix.trim() && parsed.fix !== "null" ? parsed.fix.trim() : null,
+    };
   } catch (err) {
-    console.error(`word image meaning check failed for "${word.translation}"`, err);
-    return true;
+    console.error(`word image review failed for "${word.translation}"`, err);
+    return { obvious: true, distracting: false, fix: null };
+  }
+}
+
+/** Run an edit pass; if the edit fails (refusal, outage), keep the image we already have. */
+async function tryEdit(
+  image: { data: Buffer; contentType: string },
+  prompt: string,
+  label: string
+): Promise<{ data: Buffer; contentType: string }> {
+  try {
+    return await editImage(image, prompt);
+  } catch (err) {
+    console.warn(`word image ${label} edit failed, keeping the previous image`, err);
+    return image;
   }
 }
 
 /**
- * Generate an illustration for a word with OpenAI Images. Returns the encoded bytes.
- * A scene with a pop-culture nod is redrawn plain if the image model refuses it (e.g. a
- * copyrighted character) or if the nod takes over and the picture no longer reads as the meaning.
+ * Generate an illustration for a word: design a scene, draw it, then
+ * pass 1 edits it simpler and consistent with the house style, and
+ * pass 2 reviews it (obvious meaning, nothing distracting) and edits once more to fix any issue.
+ * A scene with a pop-culture nod is redrawn plain if the image model refuses it (e.g. a copyrighted character).
  */
 export async function generateWordImage(
   word: Pick<Word, "translation" | "kind">
-): Promise<{ data: Buffer; contentType: string; scene: ImageScene }> {
-  const scene = await designWordScene(word);
-  if (scene.nod) {
-    try {
-      const image = await renderImage(wordImagePrompt(scene));
-      if (await imageShowsMeaning(image, word)) return { ...image, scene };
-    } catch (err) {
-      if (!(err instanceof OpenAI.APIError) || err.status !== 400) throw err;
-      console.warn(`word image for "${word.translation}" refused with nod "${scene.nod}", retrying plain`, err.message);
-    }
+): Promise<{ data: Buffer; contentType: string; scene: ImageScene; review: ImageReview | null }> {
+  let scene = await designWordScene(word);
+  let image: { data: Buffer; contentType: string };
+  try {
+    image = await renderImage(wordImagePrompt(scene));
+  } catch (err) {
+    if (!scene.nod || !(err instanceof OpenAI.APIError) || err.status !== 400) throw err;
+    console.warn(`word image for "${word.translation}" refused with nod "${scene.nod}", retrying plain`, err.message);
+    scene = plainScene(word);
+    image = await renderImage(wordImagePrompt(scene));
   }
-  const plain = scene.nod ? plainScene(word) : scene;
-  return { ...(await renderImage(wordImagePrompt(plain))), scene: plain };
+  if (!isGptImage()) return { ...image, scene, review: null };
+
+  image = await tryEdit(image, simplifyPrompt(word, scene), "simplify");
+  const review = await reviewWordImage(image, word);
+  if (!review.obvious || review.distracting) {
+    const fix = review.fix ?? `Make it obvious at a glance that this shows "${word.translation}" and remove anything distracting${scene.nod ? `, including the ${scene.nod} reference if it gets in the way` : ""}.`;
+    image = await tryEdit(image, `Edit this illustration of "${word.translation}": ${fix} ${styleRules(scene.wash)}`, "review fix");
+  }
+  return { ...image, scene, review };
 }
 
 /** The first sense of a translation ("house / home" -> "house"), lowercased: the key a shared image is stored under. */

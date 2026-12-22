@@ -2,7 +2,7 @@
 // Fakes OpenAI and Vercel Blob with a local server; checks style-B prompts, cross-language sharing and fallbacks.
 import http from "node:http";
 
-const calls = { responses: 0, images: 0, blobs: [] as string[], prompts: [] as string[] };
+const calls = { responses: 0, images: 0, edits: [] as string[], blobs: [] as string[], prompts: [] as string[] };
 let sceneMode: "nod" | "refuse" | "fail" | "takeover" = "nod";
 let checks = 0;
 
@@ -14,9 +14,10 @@ const server = http.createServer((req, res) => {
     if (url.pathname.endsWith("/responses")) {
       if (body.includes("input_image")) {
         checks++;
-        const clear = sceneMode !== "takeover";
+        const ok = sceneMode !== "takeover";
+        const review = { obvious: ok, distracting: !ok, fix: ok ? null : "remove the balloons" };
         res.writeHead(200, { "content-type": "application/json" });
-        return res.end(JSON.stringify({ id: "c", object: "response", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({ clear, reads_as: clear ? "ok" : "floating" }), annotations: [] }] }] }));
+        return res.end(JSON.stringify({ id: "c", object: "response", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(review), annotations: [] }] }] }));
       }
       calls.responses++;
       if (sceneMode === "fail") { res.writeHead(500); return res.end("{}"); }
@@ -25,6 +26,11 @@ const server = http.createServer((req, res) => {
         : { scene: "a huge pile of cash in a storage unit", wash: "light green", nod: "Breaking Bad" };
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify({ id: "r", object: "response", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "```json\n" + JSON.stringify(scene) + "\n```", annotations: [] }] }] }));
+    }
+    if (url.pathname.endsWith("/images/edits")) {
+      calls.edits.push(body.match(/name="prompt"\r\n\r\n([^\r]*)/)?.[1] ?? "");
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ created: 1, data: [{ b64_json: Buffer.from("editedjpeg").toString("base64") }] }));
     }
     if (url.pathname.endsWith("/images/generations")) {
       calls.images++;
@@ -65,6 +71,7 @@ async function main() {
   check(calls.responses === 1 && calls.images === 1 && calls.blobs.length === 1, `first language generates once (responses=${calls.responses}, images=${calls.images}, blobs=${calls.blobs.length})`);
   check(url1.includes("/word-images/sketch-v2/word-money-"), `blob keyed by meaning: ${url1}`);
   check(calls.prompts[0].includes("pile of cash") && calls.prompts[0].includes("light green watercolor wash"), "prompt uses designed scene and wash");
+  check(calls.edits.length === 1 && calls.edits[0].startsWith('Redraw this illustration of "money" simpler') && calls.edits[0].includes("nods to Breaking Bad"), "pass 1 edits the draw simpler and consistent");
   const after = await prisma.word.findMany({ where: { id: { in: money.map((w) => w.id) } } });
   check(after.every((w) => w.imageUrl === url1), "every language's 'money' word now shares the URL (old style replaced)");
   for (const w of after) await getOrCreateWordImageUrl(w);
@@ -88,13 +95,13 @@ async function main() {
   await getOrCreateWordImageUrl(coffee);
   check(calls.images === before + 1 && calls.prompts.at(-1)!.includes('the concept "coffee"'), "scene-design failure falls back to plain scene");
 
-  check(checks === 1, `meaning check ran only for scenes with a nod (checks=${checks})`);
+  check(checks === 3 && calls.edits.length === 3, `every image is simplified and reviewed once (checks=${checks}, edits=${calls.edits.length})`);
 
   sceneMode = "takeover";
   const house = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "house / home" } });
   const n = calls.images;
   const houseUrl = await getOrCreateWordImageUrl(house);
-  check(calls.images === n + 2 && calls.prompts.at(-1)!.includes('the concept "house / home"'), "nod that takes over the meaning is redrawn plain");
+  check(calls.images === n + 1 && calls.edits.length === 5 && calls.edits.at(-1)!.startsWith('Edit this illustration of "house / home": remove the balloons'), "review that finds a problem runs a fix edit");
   const fr = await prisma.word.findFirstOrThrow({ where: { language: "fr", translation: "house" } });
   check(fr.imageUrl === houseUrl && houseUrl.includes("/word-house-"), "'house' (fr) shares the 'house / home' (es) image");
 
