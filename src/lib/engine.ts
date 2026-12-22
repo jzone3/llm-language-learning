@@ -10,6 +10,7 @@ export type ReviewQuizItem = {
   type: "review";
   cardId: string;
   prompt: string;
+  reading?: string;
   answer: string;
   term?: string;
   translation?: string;
@@ -148,7 +149,9 @@ export function formatQuiz(
       if (item.attempts === undefined) {
         lines.push(`${i + 1}. ${item.prompt}`);
       } else {
-        lines.push(item.prompt, "Reply with just the missing word or phrase.");
+        lines.push(item.prompt);
+        if (item.reading) lines.push(item.reading);
+        lines.push("Reply with just the missing word or phrase.");
         if (items.length > 1) lines.push("To answer the optional choices below, include their numbers.", "");
       }
       return;
@@ -215,7 +218,7 @@ export async function sendLesson(user: User, opts: { includeNewWords: boolean })
   const quizItems: QuizItem[] = [];
   if (dueCard) {
     const { term, translation, transliteration, kind } = dueCard.word;
-    const { scene, sentence } = await generateSceneQuiz({
+    const { scene, sentence, reading } = await generateSceneQuiz({
       language: user.language,
       term,
       translation,
@@ -227,6 +230,7 @@ export async function sendLesson(user: User, opts: { includeNewWords: boolean })
       type: "review",
       cardId: dueCard.id,
       prompt: `${scene}\n${sentence}`,
+      reading,
       answer: transliteration ? `${term} (${transliteration})` : term,
       term,
       translation,
@@ -546,8 +550,8 @@ function headLines(mark: string, word: Word, rtl: boolean): string[] {
 /** Example sentence + English for the reveal; omitted (not fatal) if generation fails. */
 async function exampleLines(language: string, word: Word): Promise<string[]> {
   try {
-    const { sentence, sentence_en } = await generateSentence(language, word.term, word.translation);
-    return [sentence, sentence_en];
+    const { sentence, sentence_en, reading } = await generateSentence(language, word.term, word.translation);
+    return reading ? [sentence, reading, sentence_en] : [sentence, sentence_en];
   } catch (err) {
     console.error("generateSentence failed", { language, term: word.term, err });
     return [];
