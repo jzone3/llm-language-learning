@@ -8,6 +8,7 @@ const EXAMPLE_GUIDANCE: Record<string, string> = {
   zh: " Use simplified Chinese characters with Chinese punctuation. Use the given term in the sense of the English gloss, in natural spoken Mandarin; don't translate English word for word. A set phrase can stand alone or be used in a short line of dialogue. Use natural measure words when counting (e.g. 一本书, 一辆车, 一杯水). The English should sound natural and convey the same meaning and tone.",
   pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Illustrate the specific sense and register in the gloss, not a different meaning of the same word. Use correct accents and natural articles where appropriate. Inflect single words as needed; show fixed expressions as they are used in conversation. For obrigado, use the form in the entry. Translate the whole example into natural English.",
   fr: " Write idiomatic everyday French as used in France, not a literal translation from English. Use the target in one of its glossed senses and match its register. Use natural articles and inflect the target word as needed. Give the English meaning of the whole example.",
+  ru: " Treat parenthetical notes in the target term as sense labels, not words to reproduce. Use the intended sense in an idiomatic Russian sentence, inflecting naturally and using ё where appropriate. Translate the whole sentence into natural English.",
 };
 
 const SCENE_GUIDANCE: Record<string, string> = {
