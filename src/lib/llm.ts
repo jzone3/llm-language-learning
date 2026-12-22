@@ -11,6 +11,7 @@ const EXAMPLE_GUIDANCE: Record<string, string> = {
   zh: " Use simplified Chinese characters with Chinese punctuation. Use the given term in the sense and register of the English gloss, in natural spoken Mandarin; don't translate English word for word (never put 请 at the end of a sentence, never use 是 before plain adjectives, and negate 有 with 没/没有, not 不). A set phrase or slang item can stand alone or appear in a short casual line of dialogue (e.g. use 你好吗？ as a sincere check-in after time apart, not casual small talk). Use natural measure words when counting (e.g. 一本书, 一辆车, 一杯水). Use standard pinyin with tone marks (and ü, not v/u:) in the reading. The English should sound natural and convey the same meaning and tone.",
   pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Illustrate the specific sense and register in the gloss, not a different meaning of the same word. Use correct accents and natural articles where appropriate. Inflect single words as needed; show fixed expressions as they are used in conversation. For obrigado, use the form in the entry. Translate the whole example into natural English.",
   fr: " Write idiomatic everyday French as used in France, not a literal translation from English. Use the target in one of its glossed senses and match its register. Use natural articles and inflect the target word as needed. Give the English meaning of the whole example.",
+  de: " Write idiomatic everyday German and match the specific sense and register in the gloss (e.g. Kohle as cash, not coal). Capitalize nouns and inflect naturally; the article in the entry shows gender and need not be copied. Show a fixed expression in a natural line of dialogue. Translate the whole example into English.",
   ru: " Treat parenthetical notes in the target term as sense labels, not words to reproduce. Use the intended sense in an idiomatic Russian sentence, inflecting naturally and using ё where appropriate. Translate the whole sentence into natural English.",
   he: " Write natural, everyday modern Israeli Hebrew without niqqud (except where needed to disambiguate, such as שָׁם), not literary Hebrew or a word-for-word translation from English. Use the target in its glossed sense and register, inflecting verbs and adjectives naturally (and pairing אף פעם with לא). Translate the whole example into natural English.",
 };
@@ -22,6 +23,7 @@ const SCENE_GUIDANCE: Record<string, string> = {
   zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin matching the register of the gloss (avoid textbook calques like sentence-final 请, 是 before plain adjectives, or 你好吗？ as casual small talk), and natural measure words where applicable.",
   ru: " Write idiomatic everyday Russian, using ё where appropriate. Treat parenthetical notes in the target term as sense labels, not words to reproduce. Choose familiar collocations and cues that distinguish the intended sense and register: for example, distinguish having something from eating it, and going somewhere on foot from arriving there. Use the target's natural inflected form before blanking it; don't make the blank a grammar exercise.",
   he: " Write natural, everyday modern Israeli Hebrew without niqqud and match the register of the gloss.",
+  de: " Use idiomatic German and a concrete situation that distinguishes the intended sense (e.g. knowing a fact vs. being familiar with someone). Cue one vocabulary item, not a grammar form. A noun may be answered without its article; if a noun needs a determiner, leave that outside the blank. For a fixed expression, blank the whole phrase, not just one word in it.",
 };
 
 const READING_SYSTEMS: Record<string, string> = {
@@ -124,6 +126,7 @@ const REVIEW_GUIDANCE: Record<string, string> = {
 const NO_IDEA_GUIDANCE: Record<string, string> = {
   pt: ' Exception: "no idea" is correct when it translates the term, as in "não faço ideia".',
   ru: ' Exception: "no idea" is correct when it translates the term, as in "понятия не имею"; record it as the learner’s answer, not as a skipped item.',
+  de: ' Exception: if the displayed German is "keine Ahnung", "no idea" is the correct English meaning. Match it to that item as an answer, not as a skipped item.',
 };
 
 export async function generateSceneQuiz(input: {
