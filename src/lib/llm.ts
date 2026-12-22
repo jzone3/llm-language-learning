@@ -4,8 +4,14 @@ import { LANGUAGE_NAMES } from "./words";
 import type { QuizItem } from "./engine";
 
 const EXAMPLE_GUIDANCE: Record<string, string> = {
+  zh: " Use simplified Chinese characters with Chinese punctuation. Use the given term in the sense of the English gloss, in natural spoken Mandarin; don't translate English word for word. A set phrase can stand alone or be used in a short line of dialogue. Use natural measure words when counting (e.g. 一本书, 一辆车, 一杯水). The English should sound natural and convey the same meaning and tone.",
   pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Illustrate the specific sense and register in the gloss, not a different meaning of the same word. Use correct accents and natural articles where appropriate. Inflect single words as needed; show fixed expressions as they are used in conversation. For obrigado, use the form in the entry. Translate the whole example into natural English.",
   fr: " Write idiomatic everyday French as used in France, not a literal translation from English. Use the target in one of its glossed senses and match its register. Use natural articles and inflect the target word as needed. Give the English meaning of the whole example.",
+};
+
+const SCENE_GUIDANCE: Record<string, string> = {
+  fr: " Write idiomatic everyday French as used in France and match the register of the gloss.",
+  zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin, and natural measure words where applicable.",
 };
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
@@ -73,6 +79,7 @@ export async function transcribeAudio(audio: ArrayBuffer, contentType: string, p
 export type GradedAnswer = { correct: boolean; feedback: string };
 
 const REVIEW_GUIDANCE: Record<string, string> = {
+  zh: "\nFor Mandarin review, grade only the target vocabulary, not sentence grammar. A word or short phrase is enough. Accept equivalent simplified or traditional characters and recognizable pinyin with tone marks, tone numbers, or no tones. Allow pinyin spacing and normal tone sandhi. Do not count a different word as correct just because it looks or sounds similar (e.g. 卖 mài is not 买 mǎi).",
   pt: " For Portuguese review, check the vocabulary meaning, not grammar: accept obrigado and obrigada for thanking, and accept equivalents in Brazilian Portuguese that fit the English clue. Do not mark a different word correct just because the only difference is an accent (e.g. avó for avô).",
   fr: " Accept valid gender variants where the English prompt does not specify gender (e.g. amie for ami), optional articles on nouns, and oe for œ. Do not treat a distinct French word with the wrong meaning (e.g. non for nom) as a typo.",
 };
@@ -91,7 +98,7 @@ export async function generateSceneQuiz(input: {
   });
   return jsonCall(
     schema,
-    `You write a short WhatsApp vocabulary quiz for a ${LANGUAGE_NAMES[input.language] ?? input.language} learner at ${input.level} level. Set up a vivid, everyday situation in 1–2 short English sentences. Then write a natural example sentence in the target language, using familiar words and replacing the entire target vocabulary item with exactly one ___ blank. The scene and the sentence together should cue the intended meaning. Never include the answer or its transliteration. Return JSON {"scene": "English situation", "sentence": "Target-language sentence with a blank"}.`,
+    `You write a short WhatsApp vocabulary quiz for a ${LANGUAGE_NAMES[input.language] ?? input.language} learner at ${input.level} level. Set up a vivid, everyday situation in 1–2 short English sentences. Then write a natural example sentence in the target language, using familiar words and replacing the entire target vocabulary item with exactly one ___ blank. The scene and the sentence together should cue the intended meaning.${SCENE_GUIDANCE[input.language] ?? ""} Never include the answer or its transliteration. Return JSON {"scene": "English situation", "sentence": "Target-language sentence with a blank"}.`,
     JSON.stringify(input)
   );
 }

@@ -864,8 +864,8 @@ const MANDARIN: SeedWord[] = [
   { term: "你好", translation: "hello", transliteration: "nǐ hǎo" },
   { term: "谢谢", translation: "thank you", transliteration: "xièxie" },
   { term: "请", translation: "please", transliteration: "qǐng" },
-  { term: "是", translation: "yes / to be", transliteration: "shì" },
-  { term: "不", translation: "no / not", transliteration: "bù" },
+  { term: "是", translation: "to be / yes (confirming identity or classification)", transliteration: "shì" },
+  { term: "不", translation: "not (negates a verb or adjective)", transliteration: "bù" },
   { term: "今天", translation: "today", transliteration: "jīntiān" },
   { term: "明天", translation: "tomorrow", transliteration: "míngtiān" },
   { term: "昨天", translation: "yesterday", transliteration: "zuótiān" },
@@ -901,7 +901,7 @@ const MANDARIN: SeedWord[] = [
   { term: "去", translation: "to go", transliteration: "qù" },
   { term: "来", translation: "to come", transliteration: "lái" },
   { term: "看", translation: "to see / look", transliteration: "kàn" },
-  { term: "知道", translation: "to know", transliteration: "zhīdào" },
+  { term: "知道", translation: "to know (a fact or information)", transliteration: "zhīdào" },
   { term: "要", translation: "to want / will", transliteration: "yào" },
   { term: "能", translation: "to be able to", transliteration: "néng" },
   { term: "说", translation: "to say / speak", transliteration: "shuō" },
@@ -933,25 +933,35 @@ const MANDARIN: SeedWord[] = [
   { term: "现在", translation: "now", transliteration: "xiànzài" },
   { term: "早上好", translation: "good morning", transliteration: "zǎoshang hǎo", kind: "phrase" },
   { term: "晚安", translation: "good night", transliteration: "wǎn'ān", kind: "phrase" },
-  { term: "你好吗?", translation: "how are you?", transliteration: "nǐ hǎo ma?", kind: "phrase" },
+  { term: "你好吗？", translation: "how are you? (checking on someone's well-being)", transliteration: "nǐ hǎo ma?", kind: "phrase" },
   { term: "对不起", translation: "I'm sorry", transliteration: "duìbuqǐ", kind: "phrase" },
   { term: "没问题", translation: "no problem", transliteration: "méi wèntí", kind: "phrase" },
-  { term: "多少钱?", translation: "how much money?", transliteration: "duōshao qián?", kind: "phrase" },
+  { term: "多少钱？", translation: "how much is it?", transliteration: "duōshao qián?", kind: "phrase" },
   { term: "我不懂", translation: "I don't understand", transliteration: "wǒ bù dǒng", kind: "phrase" },
-  { term: "请说慢一点", translation: "please speak slower", transliteration: "qǐng shuō màn yīdiǎn", kind: "phrase" },
+  { term: "请说慢一点", translation: "please speak a little more slowly", transliteration: "qǐng shuō màn yīdiǎn", kind: "phrase" },
   { term: "很高兴认识你", translation: "nice to meet you", transliteration: "hěn gāoxìng rènshi nǐ", kind: "phrase" },
-  { term: "加油", translation: "good luck / keep going!", transliteration: "jiāyóu", kind: "phrase" },
+  { term: "加油", translation: "you can do it! / keep it up!", transliteration: "jiāyóu", kind: "phrase" },
   { term: "再见", translation: "goodbye", transliteration: "zàijiàn", kind: "phrase" },
-  { term: "不好意思", translation: "excuse me / sorry (mild)", transliteration: "bù hǎoyìsi", kind: "phrase" },
+  { term: "不好意思", translation: "excuse me (to get attention or for a small inconvenience)", transliteration: "bù hǎoyìsi", kind: "phrase" },
   { term: "牛", translation: "awesome (slang, lit. 'cow')", transliteration: "niú", kind: "slang" },
   { term: "帅", translation: "handsome / cool (slang)", transliteration: "shuài", kind: "slang" },
-  { term: "哇塞", translation: "wow (slang)", transliteration: "wāsài", kind: "slang" },
-  { term: "没事儿", translation: "no big deal (slang)", transliteration: "méishìr", kind: "slang" },
-  { term: "随便", translation: "whatever / anything works", transliteration: "suíbiàn", kind: "slang" },
+  { term: "哇塞", translation: "wow (slang)", transliteration: "wāsāi", kind: "slang" },
+  { term: "没事儿", translation: "no big deal / don't worry about it (colloquial, northern Mandarin)", transliteration: "méishìr", kind: "phrase" },
+  { term: "随便", translation: "anything works / whatever you like (when leaving a choice to someone)", transliteration: "suíbiàn", kind: "phrase" },
   { term: "吃货", translation: "foodie (slang)", transliteration: "chīhuò", kind: "slang" },
-  { term: "土豪", translation: "rich show-off (slang)", transliteration: "tǔháo", kind: "slang" },
+  { term: "土豪", translation: "flashy rich person (slang, often teasing)", transliteration: "tǔháo", kind: "slang" },
   { term: "厉害", translation: "impressive / awesome", transliteration: "lìhai", kind: "slang" },
 ];
+
+const MANDARIN_OVERLAPPING_TERMS = [
+  ["对不起", "不好意思"],
+  ["没问题", "没事儿"],
+  ["牛", "帅", "厉害"],
+];
+
+export function hasOverlappingMandarinMeaning(term: string, other: string): boolean {
+  return MANDARIN_OVERLAPPING_TERMS.some((group) => group.includes(term) && group.includes(other));
+}
 
 const RUSSIAN: SeedWord[] = [
   { term: "привет", translation: "hi", transliteration: "privet" },
