@@ -4,7 +4,10 @@ import { LANGUAGE_NAMES } from "./words";
 import { ITALIAN_EXAMPLES } from "./italian-examples";
 import type { QuizItem } from "./engine";
 
+const SPANISH_USAGE = " Use natural, conversational Spanish in a sense and register given by the gloss. Follow its regional cues; otherwise use widely understood vocabulary. Use natural articles and agreement (e.g. el agua fría, la mano derecha). Inflect the term as needed. If the target lists variants separated by a slash, use just the form that fits the context.";
+
 const EXAMPLE_GUIDANCE: Record<string, string> = {
+  es: `${SPANISH_USAGE} Translate the whole example into natural English.`,
   zh: " Use simplified Chinese characters with Chinese punctuation. Use the given term in the sense of the English gloss, in natural spoken Mandarin; don't translate English word for word. A set phrase can stand alone or be used in a short line of dialogue. Use natural measure words when counting (e.g. 一本书, 一辆车, 一杯水). The English should sound natural and convey the same meaning and tone.",
   pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Illustrate the specific sense and register in the gloss, not a different meaning of the same word. Use correct accents and natural articles where appropriate. Inflect single words as needed; show fixed expressions as they are used in conversation. For obrigado, use the form in the entry. Translate the whole example into natural English.",
   fr: " Write idiomatic everyday French as used in France, not a literal translation from English. Use the target in one of its glossed senses and match its register. Use natural articles and inflect the target word as needed. Give the English meaning of the whole example.",
@@ -12,6 +15,7 @@ const EXAMPLE_GUIDANCE: Record<string, string> = {
 };
 
 const SCENE_GUIDANCE: Record<string, string> = {
+  es: SPANISH_USAGE,
   fr: " Write idiomatic everyday French as used in France and match the register of the gloss.",
   zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin, and natural measure words where applicable.",
 };
