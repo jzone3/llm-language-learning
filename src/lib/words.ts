@@ -491,7 +491,7 @@ const GERMAN: SeedWord[] = [
 ];
 
 const ITALIAN: SeedWord[] = [
-  { term: "ciao", translation: "hi / bye" },
+  { term: "ciao", translation: "hi / bye (informal)" },
   { term: "grazie", translation: "thank you" },
   { term: "per favore", translation: "please", kind: "phrase" },
   { term: "sì", translation: "yes" },
@@ -537,7 +537,7 @@ const ITALIAN: SeedWord[] = [
   { term: "conoscere", translation: "to know someone or be familiar with something" },
   { term: "volere", translation: "to want" },
   { term: "potere", translation: "to be able to" },
-  { term: "dire", translation: "to say" },
+  { term: "dire", translation: "to say / to tell" },
   { term: "parlare", translation: "to speak" },
   { term: "mangiare", translation: "to eat" },
   { term: "bere", translation: "to drink" },
@@ -567,8 +567,8 @@ const ITALIAN: SeedWord[] = [
   { term: "mai", translation: "never" },
   { term: "adesso", translation: "now" },
   { term: "buongiorno", translation: "good morning / good day (greeting)", kind: "phrase" },
-  { term: "buonanotte", translation: "good night", kind: "phrase" },
-  { term: "come stai?", translation: "how are you?", kind: "phrase" },
+  { term: "buonanotte", translation: "good night (nighttime farewell)", kind: "phrase" },
+  { term: "come stai?", translation: "how are you? (informal)", kind: "phrase" },
   { term: "mi dispiace", translation: "I'm sorry", kind: "phrase" },
   { term: "nessun problema", translation: "no problem", kind: "phrase" },
   { term: "quanto costa?", translation: "how much does it cost?", kind: "phrase" },
