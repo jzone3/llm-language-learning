@@ -119,7 +119,7 @@ export default function Home() {
                   2. ✓{"\n"}
                   <Hebrew>שלום</Hebrew>
                   shalom{"\n"}= hello / peace{"\n"}
-                  <Hebrew>שלום, איך אתה היום?</Hebrew>
+                  <Hebrew>שלום, מה שלומך היום?</Hebrew>
                   Hello, how are you today?
                 </Bubble>
               </ol>
