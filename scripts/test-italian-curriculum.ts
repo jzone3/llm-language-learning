@@ -13,19 +13,7 @@ test("Italian seed terms have unique, short bilingual examples", () => {
   }
 });
 
-test("Italian reveals use curated examples without contacting OpenAI", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => {
-    throw new Error("Unexpected network call");
-  });
-  process.env.OPENAI_API_KEY ??= "stub";
-  const { generateSentence } = await import("../src/lib/llm");
-  for (const { term, translation } of WORD_LISTS.it) {
-    const [sentence, sentence_en] = ITALIAN_EXAMPLES.get(term)!;
-    assert.deepEqual(await generateSentence("it", term, translation), { sentence, sentence_en });
-  }
-});
-
-test("French reveals and Italian scenes still use the generator", async (t) => {
+test("Italian reveals use curated examples, while French reveals and Italian scenes use the generator", async (t) => {
   const prompts: string[] = [];
   const generated = [
     { sentence: "Bonjour, comment ça va ?", sentence_en: "Hello, how are you?" },
@@ -37,6 +25,11 @@ test("French reveals and Italian scenes still use the generator", async (t) => {
   });
   process.env.OPENAI_API_KEY ??= "stub";
   const { generateSceneQuiz, generateSentence } = await import("../src/lib/llm");
+  for (const { term, translation } of WORD_LISTS.it) {
+    const [sentence, sentence_en] = ITALIAN_EXAMPLES.get(term)!;
+    assert.deepEqual(await generateSentence("it", term, translation), { sentence, sentence_en });
+  }
+  assert.equal(prompts.length, 0);
   assert.deepEqual(await generateSentence("fr", "bonjour", "hello"), generated[0]);
   assert.match(prompts[0], /idiomatic everyday French/);
   const scene = await generateSceneQuiz({
