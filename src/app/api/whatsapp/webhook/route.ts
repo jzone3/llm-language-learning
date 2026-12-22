@@ -134,11 +134,12 @@ async function handleInbound(message: InboundMessage) {
     await reply(user.id, phone, "You're unsubscribed. Reply START anytime to resume. 👋");
     return;
   }
-  if (upper === "START") {
+  if (upper === "START" && user.optedOut) {
     await prisma.user.update({ where: { id: user.id }, data: { optedOut: false } });
     await reply(user.id, phone, "Welcome back! Your morning quizzes resume tomorrow. ☀️");
     return;
   }
+  if (user.optedOut) return;
 
   const { text: feedback, revealedWords } = await handleReply(user, body);
   if (!feedback) return; // quiz claimed concurrently by another reply
