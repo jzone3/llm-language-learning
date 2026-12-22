@@ -23,9 +23,13 @@ async function jsonCall<T>(schema: z.ZodType<T>, system: string, user: string, t
 /** Generate a short example sentence for a word, SMS-friendly. */
 export async function generateSentence(language: string, term: string, translation: string) {
   const schema = z.object({ sentence: z.string(), sentence_en: z.string() });
+  const russianGuidance =
+    language === "ru"
+      ? " Treat parenthetical notes in the target term as sense labels, not words to reproduce. Use the intended sense in an idiomatic Russian sentence, inflecting naturally and using ё where appropriate. Translate the whole sentence into natural English."
+      : "";
   return jsonCall(
     schema,
-    `You write ultra-short beginner example sentences for ${LANGUAGE_NAMES[language] ?? language} vocabulary. Max 8 words. Use only very common words besides the target word. Return JSON {"sentence": "...", "sentence_en": "..."}.`,
+    `You write ultra-short beginner example sentences for ${LANGUAGE_NAMES[language] ?? language} vocabulary. Max 8 words. Use only very common words besides the target word.${russianGuidance} Return JSON {"sentence": "...", "sentence_en": "..."}.`,
     `Word: ${term} (${translation})`
   );
 }
