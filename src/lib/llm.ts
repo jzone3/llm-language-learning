@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { z } from "zod";
 import { LANGUAGE_NAMES } from "./words";
+import { ITALIAN_EXAMPLES } from "./italian-examples";
 import type { QuizItem } from "./engine";
 
 const EXAMPLE_GUIDANCE: Record<string, string> = {
@@ -31,8 +32,14 @@ async function jsonCall<T>(schema: z.ZodType<T>, system: string, user: string, t
   return schema.parse(JSON.parse(res.choices[0].message.content ?? "{}"));
 }
 
-/** Generate a short example sentence for a word, SMS-friendly. */
+/** Return a short example sentence for a word, SMS-friendly. */
 export async function generateSentence(language: string, term: string, translation: string) {
+  const example = language === "it" ? ITALIAN_EXAMPLES.get(term) : undefined;
+  if (example) {
+    const [sentence, sentence_en] = example;
+    return { sentence, sentence_en };
+  }
+
   const schema = z.object({ sentence: z.string(), sentence_en: z.string() });
   return jsonCall(
     schema,
