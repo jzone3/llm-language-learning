@@ -13,6 +13,23 @@ test("Italian seed terms have unique, short bilingual examples", () => {
   }
 });
 
+test("Italian glosses at the audited ranks show register and the sense used in the example", () => {
+  for (const [rank, term, translation] of [
+    [1, "ciao", "hi / bye (informal)"],
+    [47, "dire", "to say / to tell"],
+    [77, "buonanotte", "good night (nighttime farewell)"],
+    [78, "come stai?", "how are you? (informal)"],
+  ] as const) {
+    assert.equal(WORD_LISTS.it[rank - 1].term, term);
+    assert.equal(WORD_LISTS.it[rank - 1].translation, translation);
+  }
+});
+
+test("Italian examples preserve the meaning without adding details", () => {
+  assert.equal(ITALIAN_EXAMPLES.get("macchina")?.[1], "I go to work by car.");
+  assert.equal(ITALIAN_EXAMPLES.get("sapere")?.[1], "I’d like to know what time you’re leaving.");
+});
+
 test("Italian reveals use curated examples, while French reveals and Italian scenes use the generator", async (t) => {
   const prompts: string[] = [];
   const generated = [
