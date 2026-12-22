@@ -4,6 +4,7 @@ import { put } from "@vercel/blob";
 import type { User, Word } from "@prisma/client";
 import { prisma } from "./db";
 import { sendWhatsAppImage } from "./whatsapp";
+import { IMAGE_HINTS } from "./image-hints";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -38,7 +39,8 @@ function plainScene(word: Pick<Word, "translation" | "kind">): ImageScene {
 const SCENE_SYSTEM = [
   "You art-direct one illustration per vocabulary item for a language-learning app.",
   "Start from the most obvious, simple picture of the meaning, the one a learner would guess in a second (e.g. happy: a big smiling face; house: a plain little house; to dance: one person dancing). Keep it to one subject or a tiny scene.",
-  "Then, only where it fits naturally, add one subtle if-you-know-you-know pop-culture nod as a small detail: a signature outfit, prop, pose or background element. Only use household-name references nearly every adult knows: famous classic movies (e.g. Titanic, The Wizard of Oz, Star Wars, Jaws, Pulp Fiction) and classic TV shows (e.g. Seinfeld, The Simpsons, I Love Lucy, Breaking Bad), or the very biggest pop-culture moment of the past 12 months (search the web to check what is current). Never niche or cult picks (e.g. Office Space, Twin Peaks). A referenced person should look like them, drawn as a simple friendly caricature.",
+  "Then, only where it fits naturally, add one if-you-know-you-know pop-culture nod as a clearly drawn secondary detail: a signature outfit, prop, pose or moment. The nod must be an iconic moment that is itself about this meaning, so the joke lands the second you get it (money: the Breaking Bad storage-unit cash pile; to dance: the Pulp Fiction twist or Elaine's dance from Seinfeld). A random prop from a show (a donut, a couch) is not a nod; if no iconic moment fits the meaning, use none.",
+  "Only household-name references nearly every adult knows: famous classic movies (e.g. Titanic, The Wizard of Oz, Star Wars, Jaws, Pulp Fiction, Home Alone), classic TV shows (e.g. Seinfeld, Breaking Bad, Drake & Josh), or the very biggest pop-culture moment of the past 12 months (search the web to check what is current). Never niche or cult picks (e.g. Office Space, Twin Peaks) and no Simpsons. A referenced person should look like them, drawn as a simple friendly caricature.",
   "The nod must never become the subject or change what the picture is about (a house lifted by balloons reads as floating, not house; a time-machine car reads as teleportation, not car). If in doubt, leave the nod out. Never make it mean, sexual or tragic.",
   "No text, letters, numbers, signs, logos or speech bubbles in the scene.",
   "Also pick the soft watercolor wash color that suits the scene (e.g. pale sky-blue, warm coral, icy teal, soft lavender, light green, sunny yellow).",
@@ -52,7 +54,10 @@ export async function designWordScene(word: Pick<Word, "translation" | "kind">):
       model: SCENE_MODEL,
       tools: [{ type: "web_search", search_context_size: "low" }],
       instructions: SCENE_SYSTEM,
-      input: `Meaning to illustrate (${word.kind}): "${word.translation}"`,
+      input: [
+        `Meaning to illustrate (${word.kind}): "${word.translation}"`,
+        IMAGE_HINTS[primaryGloss(word.translation)] ? `Art direction from the owner, follow it: ${IMAGE_HINTS[primaryGloss(word.translation)]}` : "",
+      ].join("\n"),
     });
     const json = res.output_text.match(/\{[\s\S]*\}/)?.[0];
     const parsed = JSON.parse(json ?? "{}") as Partial<ImageScene>;
@@ -143,7 +148,7 @@ export type ImageReview = { ok: boolean; fix: string | null };
 
 const REVIEW_QUESTIONS: Record<ReviewFocus, string> = {
   simplify:
-    "Our house style is a glanceable gray pencil sketch: gray graphite linework only, one loose watercolor wash as the only color, pure white background, one main subject, no background scenery, no anime look, no text. Does this picture break that style, or have extra details, props or clutter that could be removed without losing the meaning? Small details that make it charming or that carry a reference are fine; only flag real problems.",
+    "Our house style is a glanceable gray pencil sketch: gray graphite linework only, one loose watercolor wash as the only color, pure white background, one main subject, no background scenery, no anime look, no text. Does this picture break that style: color outside the one wash, a filled-in background or scenery, clutter that crowds the subject, an anime look, or text? Do not flag props, expressions or details that add character or carry a reference; keep the picture as rich as it is and only flag real style breaks.",
   meaning:
     "Without knowing any pop-culture reference in it, is it obvious at a glance that it shows that meaning and not something else? Is anything distracting enough to pull attention from the meaning?",
 };
