@@ -13,6 +13,7 @@ const EXAMPLE_GUIDANCE: Record<string, string> = {
 
 const SCENE_GUIDANCE: Record<string, string> = {
   fr: " Write idiomatic everyday French as used in France and match the register of the gloss.",
+  pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Match the sense and register in the gloss, and make sure a natural form of the target fits the blank.",
   zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin, and natural measure words where applicable.",
 };
 

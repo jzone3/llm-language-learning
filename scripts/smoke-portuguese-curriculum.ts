@@ -24,14 +24,16 @@ async function main() {
         ? { wordIds: [JSON.parse(messages[1].content).candidates[0].id] }
         : "includeHint" in JSON.parse(messages[1].content)
           ? { correct: true, feedback: "Correct!" }
-          : { results: [{ answer: "no idea", correct: false, feedback: "" }] };
+          : prompt.includes("Set up a vivid, everyday situation")
+            ? { scene: "Your friend didn't sleep well and is grumpy.", sentence: "Ele está de ___ humor." }
+            : { results: [{ answer: "no idea", correct: false, feedback: "" }] };
     return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
   };
 
   const { prisma } = await import("../src/lib/db");
   const { POST: start } = await import("../src/app/api/placement/start/route");
   const { POST: submit } = await import("../src/app/api/placement/submit/route");
-  const { generateSentence, gradeAnswers, gradeSceneAnswer, pickNextWords } = await import("../src/lib/llm");
+  const { generateSceneQuiz, generateSentence, gradeAnswers, gradeSceneAnswer, pickNextWords } = await import("../src/lib/llm");
   const { buildOptions } = await import("../src/lib/engine");
   const data = { phone: "+15550009998", token: randomUUID() };
   let userId: string | undefined;
@@ -39,6 +41,18 @@ async function main() {
     const words = await prisma.word.findMany({ where: { language: "pt" }, orderBy: { rank: "asc" } });
     assert.deepEqual(words.map(({ term, translation, kind }) => ({ term, translation, kind })),
       WORD_LISTS.pt.map(({ term, translation, kind = "word" }) => ({ term, translation, kind })));
+    for (const [rank, term, translation] of [
+      [31, "hora", "hour / time of day"],
+      [45, "conhecer", "to be familiar with (a person, place, or thing) / to meet (for the first time)"],
+      [61, "mau", "bad (e.g. bad mood)"],
+      [64, "novo", "new / young (of a person)"],
+      [90, "beleza", "all right / sounds good (informal in Brazil)"],
+    ] as const) {
+      const word = words[rank - 1];
+      assert.equal(word.rank, rank);
+      assert.equal(word.term, term);
+      assert.equal(word.translation, translation);
+    }
     const request = (body: object) =>
       new NextRequest("http://localhost", { method: "POST", body: JSON.stringify(body) });
     const user = await prisma.user.create({
@@ -88,6 +102,15 @@ async function main() {
     });
     assert.match(prompts[4], /accept obrigado and obrigada/);
     assert.match(prompts[4], /avó for avô/);
+    const mau = words.find(({ term }) => term === "mau");
+    assert.ok(mau);
+    const { sentence } = await generateSceneQuiz({
+      language: "pt", term: mau.term, translation: mau.translation, kind: mau.kind, level: "beginner",
+    });
+    assert.equal(sentence.replace("___", mau.term), "Ele está de mau humor.");
+    assert.match(prompts[5], /natural, everyday Brazilian Portuguese/);
+    assert.match(prompts[5], /unless the gloss explicitly labels the target as usage from Portugal/);
+    assert.match(prompts[5], /natural form of the target fits the blank/);
     console.log("Portuguese lesson: vocabulary answer and prompt checks passed (OpenAI and WhatsApp stubbed).");
   } finally {
     if (userId) {
