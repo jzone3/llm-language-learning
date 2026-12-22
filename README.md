@@ -12,6 +12,8 @@ Learn a language by answering one WhatsApp message a day. WhatsApp-only vocabula
    - One morning message per day to start.
    - A second (afternoon) message unlocks only after a 4+ day reply streak.
    - Never double-texts: no new quiz while one is unanswered (waits until next morning).
+   - Reviews before new words: new words pause automatically on days when more than 4 reviews are already due.
+   - 24h window reminder: if a learner hasn't replied within WhatsApp's 24h service window, the morning tick sends a short approved reminder template (`WHATSAPP_REMINDER_TEMPLATE`) instead of a blocked free-form message; replying opens the window and immediately delivers that day's lesson.
    - Weekly, an LLM reviews reply timing and adjusts send hour / frequency, **and** reviews quiz performance to pick next week's new words/phrases/slang (stored as a per-user queue) instead of pure frequency order.
 
 ## Stack

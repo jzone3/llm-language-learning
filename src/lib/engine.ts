@@ -1,12 +1,22 @@
-import type { Card, Message, User, Word } from "@prisma/client";
+import type { Card, Prisma, User, Word } from "@prisma/client";
 import { prisma } from "./db";
 import { review, Rating } from "./fsrs";
-import { generateSentence, gradeAnswers, optimizeCadence, pickNextWords } from "./llm";
-import { sendTemplate, sendWhatsApp, templateParamText } from "./whatsapp";
-import { LANGUAGE_NAMES, isRtl } from "./words";
+import { generateSceneQuiz, generateSentence, gradeAnswers, gradeSceneAnswer, optimizeCadence, pickNextWords } from "./llm";
+import { sendDailyReminder, sendTemplate, sendWhatsApp, templateParamText } from "./whatsapp";
+import { LANGUAGE_NAMES, hasOverlappingMandarinMeaning, isRtl } from "./words";
 
 /** Free-recall review of an existing card: English prompt → produce the target word. */
-export type ReviewQuizItem = { type: "review"; cardId: string; prompt: string; answer: string };
+export type ReviewQuizItem = {
+  type: "review";
+  cardId: string;
+  prompt: string;
+  answer: string;
+  term?: string;
+  translation?: string;
+  transliteration?: string | null;
+  attempts?: number;
+  firstReply?: string;
+};
 /**
  * Guess-first introduction of an unseen word: the target word is shown and the
  * learner picks its English meaning from `options`. No card exists until graded.
@@ -21,10 +31,31 @@ export type NewQuizItem = {
 };
 export type QuizItem = ReviewQuizItem | NewQuizItem;
 
-const MAX_QUIZ_ITEMS = 4;
+export const NEW_WORD_PAUSE_THRESHOLD = 4;
+export const SERVICE_WINDOW_MS = 23.5 * 3600_000;
 const OPTION_LETTERS = ["a", "b", "c"];
 const CLOSING_LINE = "Reply with your answers (text or voice note).";
 const STREAK_TO_UNLOCK_SECOND_MESSAGE = 4;
+
+/** Skip new words when the due review backlog exceeds the pause threshold. */
+export function shouldIncludeNewWords(includeNewWords: boolean, dueCount: number): boolean {
+  return includeNewWords && dueCount <= NEW_WORD_PAUSE_THRESHOLD;
+}
+
+/** True when the learner sent an inbound message recently enough for a free-form WhatsApp send. */
+export function isWithinServiceWindow(lastInboundAt: Date | null, now = new Date()): boolean {
+  if (!lastInboundAt) return false;
+  return now.getTime() - lastInboundAt.getTime() < SERVICE_WINDOW_MS;
+}
+
+export async function hasOpenServiceWindow(userId: string, now = new Date()): Promise<boolean> {
+  const lastInbound = await prisma.message.findFirst({
+    where: { userId, direction: "in" },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return isWithinServiceWindow(lastInbound?.createdAt ?? null, now);
+}
 
 export function localParts(timezone: string, date = new Date()) {
   const fmt = new Intl.DateTimeFormat("en-US", {
@@ -74,16 +105,19 @@ function seededRandom(seed: string) {
 export function buildOptions(word: Word, pool: Word[]): { options: string[]; correctIndex: number } {
   const rand = seededRandom(word.id);
   const meanings = new Set(splitMeanings(word.translation));
-  const others = pool.filter((w) => w.id !== word.id && !splitMeanings(w.translation).some((m) => meanings.has(m)));
+  const overlapsMandarin = (a: string, b: string) => word.language === "zh" && hasOverlappingMandarinMeaning(a, b);
+  const others = pool.filter((w) => w.id !== word.id && !overlapsMandarin(word.term, w.term) && !splitMeanings(w.translation).some((m) => meanings.has(m)));
   const sameKind = others.filter((w) => w.kind === word.kind);
   const candidates = [...(sameKind.length >= 2 ? sameKind : others)].sort((a, b) => a.rank - b.rank);
 
   const distractors: string[] = [];
+  const distractorTerms: string[] = [];
   while (distractors.length < 2 && candidates.length > 0) {
     const [picked] = candidates.splice(Math.floor(rand() * candidates.length), 1);
     const pickedMeanings = splitMeanings(picked.translation);
-    if (pickedMeanings.some((m) => meanings.has(m))) continue;
+    if (pickedMeanings.some((m) => meanings.has(m)) || distractorTerms.some((term) => overlapsMandarin(term, picked.term))) continue;
     distractors.push(picked.translation);
+    distractorTerms.push(picked.term);
     pickedMeanings.forEach((m) => meanings.add(m));
   }
 
@@ -100,13 +134,23 @@ function splitMeanings(translation: string): string[] {
   return translation.split(" / ").map((m) => m.trim().toLowerCase());
 }
 
-/** Render the outbound quiz body: optional streak line, numbered questions, closing line. */
-export function formatQuiz(items: QuizItem[], words: Map<string, Word>, streak: number): string {
+/** Render the outbound quiz body: optional streak, scene and/or numbered questions, closing line. */
+export function formatQuiz(
+  items: QuizItem[],
+  words: Map<string, Word>,
+  streak: number,
+  pausedDueCount?: number
+): string {
   const lines: string[] = [];
   if (streak >= 2) lines.push(`🔥 ${streak}-day streak`, "");
   items.forEach((item, i) => {
     if (item.type === "review") {
-      lines.push(`${i + 1}. ${item.prompt}`);
+      if (item.attempts === undefined) {
+        lines.push(`${i + 1}. ${item.prompt}`);
+      } else {
+        lines.push(item.prompt, "Reply with just the missing word or phrase.");
+        if (items.length > 1) lines.push("To answer the optional choices below, include their numbers.", "");
+      }
       return;
     }
     const word = words.get(item.wordId);
@@ -119,6 +163,9 @@ export function formatQuiz(items: QuizItem[], words: Map<string, Word>, streak: 
     }
     lines.push(item.options.map((o, j) => `${OPTION_LETTERS[j]}) ${o}`).join("  "));
   });
+  if (pausedDueCount !== undefined) {
+    lines.push("", `(New words paused today to clear ${pausedDueCount} due reviews.)`);
+  }
   lines.push("", CLOSING_LINE);
   return lines.join("\n");
 }
@@ -150,26 +197,46 @@ async function sendQuiz(params: {
 
 /**
  * Build and send the morning (or afternoon) quiz for a user. Quiz-only: due cards
- * are free-recall questions, unseen words are guess-first multiple choice. The
+ * use a single free-recall scene, unseen words are guess-first multiple choice. The
  * study material is the feedback the learner gets after replying.
  */
 export async function sendLesson(user: User, opts: { includeNewWords: boolean }) {
   const now = new Date();
-  const dueCards = await prisma.card.findMany({
-    where: { userId: user.id, state: { not: 0 }, due: { lte: now } },
-    orderBy: { due: "asc" },
-    take: MAX_QUIZ_ITEMS,
-    include: { word: true },
-  });
+  const dueWhere = { userId: user.id, state: { not: 0 }, due: { lte: now } };
+  const [dueCard, totalDueCount] = await Promise.all([
+    prisma.card.findFirst({
+      where: dueWhere,
+      orderBy: { due: "asc" },
+      include: { word: true },
+    }),
+    prisma.card.count({ where: dueWhere }),
+  ]);
 
-  const quizItems: QuizItem[] = dueCards.map((c) => ({
-    type: "review",
-    cardId: c.id,
-    prompt: `"${c.word.translation}" in ${LANGUAGE_NAMES[user.language] ?? user.language}?`,
-    answer: c.word.transliteration ? `${c.word.term} (${c.word.transliteration})` : c.word.term,
-  }));
+  const quizItems: QuizItem[] = [];
+  if (dueCard) {
+    const { term, translation, transliteration, kind } = dueCard.word;
+    const { scene, sentence } = await generateSceneQuiz({
+      language: user.language,
+      term,
+      translation,
+      transliteration,
+      kind,
+      level: user.level,
+    });
+    quizItems.push({
+      type: "review",
+      cardId: dueCard.id,
+      prompt: `${scene}\n${sentence}`,
+      answer: transliteration ? `${term} (${transliteration})` : term,
+      term,
+      translation,
+      transliteration,
+      attempts: 0,
+    });
+  }
 
-  const newWords = opts.includeNewWords ? await selectNewWords(user) : [];
+  const includeNew = shouldIncludeNewWords(opts.includeNewWords, totalDueCount);
+  const newWords = includeNew ? await selectNewWords(user) : [];
   if (newWords.length > 0) {
     const pool = await prisma.word.findMany({ where: { language: user.language } });
     for (const w of newWords) {
@@ -187,7 +254,8 @@ export async function sendLesson(user: User, opts: { includeNewWords: boolean })
 
   if (quizItems.length === 0) return null;
 
-  const body = formatQuiz(quizItems, new Map(newWords.map((w) => [w.id, w])), user.streak);
+  const pausedDueCount = opts.includeNewWords && !includeNew ? totalDueCount : undefined;
+  const body = formatQuiz(quizItems, new Map(newWords.map((w) => [w.id, w])), user.streak, pausedDueCount);
   const message = await sendQuiz({
     userId: user.id,
     to: user.phone,
@@ -272,55 +340,132 @@ export type ReplyResult = {
   revealedWords: Word[];
 };
 
+type SceneGrade = {
+  correct: boolean;
+  feedback: string;
+  rating: Rating.Good | Rating.Hard | Rating.Again;
+  where: Prisma.MessageWhereInput;
+};
+
 /**
- * Handle an inbound reply (already persisted by the webhook): grade, update FSRS + streak, respond.
- * Returns empty `text` when another delivery of the same reply already claimed the quiz.
+ * Handle an inbound reply (already persisted by the webhook): launch a reminded
+ * lesson, or grade a pending quiz and update FSRS + streak.
+ * Returns empty `text` when another delivery already claimed the item or when a
+ * reminder reply directly sent today's lesson.
  */
 export async function handleReply(user: User, text: string): Promise<ReplyResult> {
-  const pending = await findPendingQuiz(user.id);
+  const pending = await prisma.message.findFirst({
+    where: {
+      userId: user.id,
+      direction: "out",
+      answered: false,
+      OR: [
+        { kind: "reminder" },
+        { kind: "quiz", quizItems: { not: null } },
+      ],
+    },
+    orderBy: { createdAt: "desc" },
+  });
 
   if (!pending) {
     return { text: "No quiz pending — your next words arrive tomorrow morning. 📚", revealedWords: [] };
   }
 
-  // Atomically claim the quiz so concurrent deliveries grade it once.
+  const items = pending.quizItems === null ? [] : parseQuizItems(pending.quizItems);
+  const [first] = items;
+  const where = { id: pending.id, answered: false, quizItems: pending.quizItems };
+  if (first?.type === "review" && first.attempts !== undefined) {
+    const card = await prisma.card.findUnique({ where: { id: first.cardId }, include: { word: true } });
+    const firstTry = first.attempts === 0;
+    const result = await gradeSceneAnswer({
+      language: user.language,
+      scene: first.prompt,
+      term: card?.word.term ?? first.term ?? first.answer,
+      translation: card?.word.translation ?? first.translation ?? "",
+      transliteration: card ? card.word.transliteration : first.transliteration,
+      userReply: text,
+      includeHint: firstTry,
+    });
+    if (!result.correct && firstTry) {
+      const saved = await prisma.message.updateMany({
+        where,
+        data: { quizItems: JSON.stringify([{ ...first, attempts: 1, firstReply: items.length > 1 ? text : undefined }, ...items.slice(1)]) },
+      });
+      if (saved.count === 0) return { text: "", revealedWords: [] };
+      const hint = result.hint?.trim() || "Think about what the sentence is asking for.";
+      return { text: `Not quite — hint: ${hint}\nGive the missing word or phrase one more try!`, revealedWords: [] };
+    }
+    return gradePending(user, items, first.firstReply ?? text, {
+      correct: result.correct,
+      feedback: result.feedback.trim() || (result.correct ? "Correct!" : "Not quite."),
+      rating: !result.correct ? Rating.Again : firstTry ? Rating.Good : Rating.Hard,
+      where,
+    });
+  }
+
+  // Atomically claim the reminder or legacy quiz so concurrent deliveries handle it once.
   const claimed = await prisma.message.updateMany({
-    where: { id: pending.id, answered: false },
+    where,
     data: { answered: true },
   });
   if (claimed.count === 0) return { text: "", revealedWords: [] };
 
   try {
-    return await gradePending(user, pending, text);
+    if (pending.kind === "reminder") {
+      // Mark any older unanswered quizzes as answered so the learner's next reply
+      // grades the fresh lesson we're about to send (their due cards stay due in FSRS).
+      await prisma.message.updateMany({
+        where: { userId: user.id, direction: "out", kind: "quiz", answered: false },
+        data: { answered: true },
+      });
+      const sent = await sendLesson(user, { includeNewWords: true });
+      return {
+        text: sent ? "" : "You're all caught up — no words due right now. 📚",
+        revealedWords: [],
+      };
+    }
+    return await gradePending(user, items, text);
   } catch (err) {
-    // Release the claim so a webhook retry can grade it.
+    // Release the claim so a webhook retry can handle it.
     await prisma.message
       .update({ where: { id: pending.id }, data: { answered: false } })
-      .catch((e) => console.error("failed to release quiz claim", e));
+      .catch((e) => console.error("failed to release pending claim", e));
     throw err;
   }
 }
 
-async function gradePending(user: User, pending: Message, text: string): Promise<ReplyResult> {
-  const items = parseQuizItems(pending.quizItems!);
-  const graded = items.length > 0 ? await gradeAnswers(user.language, items, text) : [];
+async function gradePending(
+  user: User,
+  items: QuizItem[],
+  text: string,
+  scene?: SceneGrade,
+): Promise<ReplyResult> {
+  const graded = items.length > 0 && (!scene || items.length > 1) ? await gradeAnswers(user.language, items, text) : [];
+  if (scene) graded[0] = scene;
   const now = new Date();
   const rtl = isRtl(user.language);
 
   // One block per item, one field per line (RTL script never shares a line with Latin text).
   const blocks: string[][] = [];
   const revealedWords: Word[] = [];
+  const writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const { correct, feedback } = graded[i];
-    const rating = correct ? Rating.Good : Rating.Again;
+    const sceneResult = i === 0 ? scene : undefined;
+    const rating = sceneResult?.rating ?? (correct ? Rating.Good : Rating.Again);
     const mark = `${i + 1}. ${correct ? "✓" : "✗"}`;
 
     if (item.type === "review") {
       const card = await prisma.card.findUnique({ where: { id: item.cardId }, include: { word: true } });
-      if (card) await prisma.card.update({ where: { id: card.id }, data: review(card, rating, now) });
+      if (card) writes.push((tx) => tx.card.update({ where: { id: card.id }, data: review(card, rating, now) }));
       const word = card?.word;
-      if (!word) blocks.push(correct ? [`${mark} ${item.answer}`] : [`${mark} ${feedback}`, item.answer]);
+      if (sceneResult) {
+        const sceneMark = `${correct ? "✓" : "✗"} ${feedback}`;
+        const term = word?.term ?? item.term ?? item.answer;
+        const transliteration = word ? word.transliteration : item.transliteration;
+        blocks.push(rtl ? [sceneMark, term, ...(transliteration ? [transliteration] : [])] : [`${sceneMark} ${item.answer}`]);
+      } else if (!word) blocks.push(correct ? [`${mark} ${item.answer}`] : [`${mark} ${feedback}`, item.answer]);
       else if (correct) blocks.push(headLines(mark, word, rtl));
       else blocks.push([`${mark} ${feedback}`, ...termLines(word)]);
       continue;
@@ -333,11 +478,11 @@ async function gradePending(user: User, pending: Message, text: string): Promise
       blocks.push([`${mark} ${item.answer}`]);
       continue;
     }
-    await prisma.card.upsert({
+    writes.push((tx) => tx.card.upsert({
       where: { userId_wordId: { userId: user.id, wordId: word.id } },
       create: { userId: user.id, wordId: word.id, ...review(blankCard(user.id, word.id, now), rating, now) },
       update: {},
-    });
+    }));
     blocks.push([...headLines(mark, word, rtl), `= ${word.translation}`, ...(await exampleLines(user.language, word))]);
     revealedWords.push(word);
   }
@@ -348,10 +493,19 @@ async function gradePending(user: User, pending: Message, text: string): Promise
   const yesterdayStart = new Date(todayStart.getTime() - 24 * 3600_000);
   const answeredYesterday = user.lastAnsweredAt && user.lastAnsweredAt >= yesterdayStart && user.lastAnsweredAt < todayStart;
   const newStreak = answeredToday ? user.streak : answeredYesterday ? user.streak + 1 : 1;
-  await prisma.user.update({
+  writes.push((tx) => tx.user.update({
     where: { id: user.id },
     data: { streak: newStreak, lastAnsweredAt: now },
+  }));
+  const finalized = await prisma.$transaction(async (tx) => {
+    if (scene) {
+      const saved = await tx.message.updateMany({ where: scene.where, data: { answered: true } });
+      if (saved.count === 0) return false;
+    }
+    for (const write of writes) await write(tx);
+    return true;
   });
+  if (!finalized) return { text: "", revealedWords: [] };
 
   const correctCount = graded.filter((g) => g.correct).length;
   const summary =
@@ -360,7 +514,7 @@ async function gradePending(user: User, pending: Message, text: string): Promise
       : "Got it!";
   const multiLine = blocks.some((b) => b.length > 1);
   return {
-    text: [summary, ...blocks.map((b) => b.join("\n"))].join(multiLine ? "\n\n" : "\n"),
+    text: [...(scene && items.length === 1 ? [] : [summary]), ...blocks.map((b) => b.join("\n"))].join(multiLine ? "\n\n" : "\n"),
     revealedWords,
   };
 }
@@ -431,19 +585,38 @@ export async function runHourlyTick() {
     const todayStart = startOfLocalDayUtc(user.timezone, now);
 
     const sentToday = await prisma.message.findMany({
-      where: { userId: user.id, direction: "out", kind: "quiz", createdAt: { gte: todayStart } },
+      where: {
+        userId: user.id,
+        direction: "out",
+        kind: { in: ["quiz", "reminder"] },
+        createdAt: { gte: todayStart },
+      },
     });
-    const unanswered = sentToday.some((m) => !m.answered);
+    const quizzesToday = sentToday.filter((m) => m.kind === "quiz");
+    const unanswered = quizzesToday.some((m) => !m.answered);
 
     if (hour === user.sendHour && sentToday.length === 0) {
-      const sent = await sendLesson(user, { includeNewWords: true });
-      if (sent) results.push({ userId: user.id, action: "morning" });
+      const canSendFreeForm =
+        (await hasOpenServiceWindow(user.id, now)) ||
+        (!process.env.WHATSAPP_REMINDER_TEMPLATE && Boolean(process.env.WHATSAPP_QUIZ_TEMPLATE));
+      if (canSendFreeForm) {
+        const sent = await sendLesson(user, { includeNewWords: true });
+        if (sent) results.push({ userId: user.id, action: "morning" });
+      } else {
+        await sendDailyReminder({
+          userId: user.id,
+          to: user.phone,
+          language: LANGUAGE_NAMES[user.language] ?? user.language,
+        });
+        results.push({ userId: user.id, action: "reminder" });
+      }
     } else if (
       user.secondSendHour !== null &&
       hour === user.secondSendHour &&
       user.streak >= STREAK_TO_UNLOCK_SECOND_MESSAGE &&
-      sentToday.length === 1 &&
-      !unanswered // never double-text on top of an unanswered quiz
+      quizzesToday.length === 1 &&
+      !unanswered && // never double-text on top of an unanswered quiz
+      (await hasOpenServiceWindow(user.id, now))
     ) {
       const sent = await sendLesson(user, { includeNewWords: false });
       if (sent) results.push({ userId: user.id, action: "afternoon" });
