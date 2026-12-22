@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { review, Rating } from "./fsrs";
 import { generateSentence, gradeAnswers, optimizeCadence, pickNextWords } from "./llm";
 import { sendTemplate, sendWhatsApp, templateParamText } from "./whatsapp";
-import { LANGUAGE_NAMES, isRtl } from "./words";
+import { LANGUAGE_NAMES, hasOverlappingMandarinMeaning, isRtl } from "./words";
 
 /** Free-recall review of an existing card: English prompt → produce the target word. */
 export type ReviewQuizItem = { type: "review"; cardId: string; prompt: string; answer: string };
@@ -74,16 +74,19 @@ function seededRandom(seed: string) {
 export function buildOptions(word: Word, pool: Word[]): { options: string[]; correctIndex: number } {
   const rand = seededRandom(word.id);
   const meanings = new Set(splitMeanings(word.translation));
-  const others = pool.filter((w) => w.id !== word.id && !splitMeanings(w.translation).some((m) => meanings.has(m)));
+  const overlapsMandarin = (a: string, b: string) => word.language === "zh" && hasOverlappingMandarinMeaning(a, b);
+  const others = pool.filter((w) => w.id !== word.id && !overlapsMandarin(word.term, w.term) && !splitMeanings(w.translation).some((m) => meanings.has(m)));
   const sameKind = others.filter((w) => w.kind === word.kind);
   const candidates = [...(sameKind.length >= 2 ? sameKind : others)].sort((a, b) => a.rank - b.rank);
 
   const distractors: string[] = [];
+  const distractorTerms: string[] = [];
   while (distractors.length < 2 && candidates.length > 0) {
     const [picked] = candidates.splice(Math.floor(rand() * candidates.length), 1);
     const pickedMeanings = splitMeanings(picked.translation);
-    if (pickedMeanings.some((m) => meanings.has(m))) continue;
+    if (pickedMeanings.some((m) => meanings.has(m)) || distractorTerms.some((term) => overlapsMandarin(term, picked.term))) continue;
     distractors.push(picked.translation);
+    distractorTerms.push(picked.term);
     pickedMeanings.forEach((m) => meanings.add(m));
   }
 
