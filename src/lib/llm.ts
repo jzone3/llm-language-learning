@@ -14,6 +14,7 @@ const EXAMPLE_GUIDANCE: Record<string, string> = {
 const SCENE_GUIDANCE: Record<string, string> = {
   fr: " Write idiomatic everyday French as used in France and match the register of the gloss.",
   zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin, and natural measure words where applicable.",
+  ru: " Write idiomatic everyday Russian, using ё where appropriate. Treat parenthetical notes in the target term as sense labels, not words to reproduce. Choose familiar collocations and cues that distinguish the intended sense and register: for example, distinguish having something from eating it, and going somewhere on foot from arriving there. Use the target's natural inflected form before blanking it; don't make the blank a grammar exercise.",
 };
 
 const READING_SYSTEMS: Record<string, string> = {
@@ -109,6 +110,12 @@ const REVIEW_GUIDANCE: Record<string, string> = {
   zh: "\nFor Mandarin review, grade only the target vocabulary, not sentence grammar. A word or short phrase is enough. Accept equivalent simplified or traditional characters and recognizable pinyin with tone marks, tone numbers, or no tones. Allow pinyin spacing and normal tone sandhi. Do not count a different word as correct just because it looks or sounds similar (e.g. 卖 mài is not 买 mǎi).",
   pt: " For Portuguese review, check the vocabulary meaning, not grammar: accept obrigado and obrigada for thanking, and accept equivalents in Brazilian Portuguese that fit the English clue. Do not mark a different word correct just because the only difference is an accent (e.g. avó for avô).",
   fr: " Accept valid gender variants where the English prompt does not specify gender (e.g. amie for ami), optional articles on nouns, and oe for œ. Do not treat a distinct French word with the wrong meaning (e.g. non for nom) as a typo.",
+  ru: " Grade vocabulary, not grammar: accept the dictionary form or a recognizable inflection, е for ё, and natural synonyms that fit the clue (e.g. круто and классно for an informal 'cool!'). Parenthetical sense labels are not part of the answer.",
+};
+
+const NO_IDEA_GUIDANCE: Record<string, string> = {
+  pt: ' Exception: "no idea" is correct when it translates the term, as in "não faço ideia".',
+  ru: ' Exception: "no idea" is correct when it translates the term, as in "понятия не имею"; record it as the learner’s answer, not as a skipped item.',
 };
 
 export async function generateSceneQuiz(input: {
@@ -209,7 +216,7 @@ export async function gradeAnswers(
     schema,
     `You grade a ${LANGUAGE_NAMES[language] ?? language} vocabulary quiz answered over WhatsApp. Items are numbered and come in two types:
 - "review": the learner must produce the ${LANGUAGE_NAMES[language] ?? language} word/phrase for an English prompt. Be lenient: accept misspellings and typos (a letter or two off, e.g. "grasias" for "gracias"), missing accents, ${ARTICLE_GUIDANCE}, romanized transliterations of non-Latin scripts, and reasonable synonyms. If a native speaker would clearly recognize the intended word, it is correct.${REVIEW_GUIDANCE[language] ?? ""}
-- "multiple_choice": a ${LANGUAGE_NAMES[language] ?? language} word was shown with lettered English meanings. Correct if the learner gives the correct letter (a/b/c), the correct option's text or any one of its alternatives (an option like "hello / peace" lists alternate meanings; "peace" alone is correct), or a synonym/paraphrase of it ("hi" for "hello"). A different letter, a different option's text, or "idk"/"?"/"no idea" is incorrect.${language === "pt" ? ' Exception: "no idea" is correct when it translates the term, as in "não faço ideia".' : ""}
+- "multiple_choice": a ${LANGUAGE_NAMES[language] ?? language} word was shown with lettered English meanings. Correct if the learner gives the correct letter (a/b/c), the correct option's text or any one of its alternatives (an option like "hello / peace" lists alternate meanings; "peace" alone is correct), or a synonym/paraphrase of it ("hi" for "hello"). A different letter, a different option's text, or "idk"/"?"/"no idea" is incorrect.${NO_IDEA_GUIDANCE[language] ?? ""}
 The learner may answer in order, separated by commas/newlines/numbers, or answer only some items; match answers to items by position (and by explicit numbers when present). A bare letter a/b/c is an answer to a multiple_choice item, never to a review item. For each item return {"answer": "<the learner's text for this item, verbatim, or null if they gave none>", "correct": bool, "feedback": "<= 8 words, e.g. '✓' or 'close: it's X'"}. An item with answer null is incorrect with feedback "no answer". Return JSON {"results": [...]} with exactly one result per item, in order.`,
     JSON.stringify({ quiz, learner_reply: userReply }),
     0
