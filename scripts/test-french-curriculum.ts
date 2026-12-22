@@ -49,7 +49,7 @@ async function main() {
     const please = words.find(({ term }) => term === "s'il vous plaît");
     assert.ok(please);
     assert.equal(please.kind, "phrase");
-    assert.equal(please.translation, "please (polite)");
+    assert.equal(please.translation, "please (formal or plural)");
     const phone = `+1555${randomInt(1_000_000, 10_000_000)}`;
     const token = "french-smoke";
     const user = await prisma.user.create({
@@ -70,13 +70,14 @@ async function main() {
     const { knownCount, firstLessonSent } = await submitted.json();
     assert.equal(knownCount, 1);
     assert.equal(firstLessonSent, true);
-    assert.ok(sent.some((body) => body.includes("s'il vous plaît") && body.includes("please (polite)")));
+    assert.ok(sent.some((body) => body.includes("s'il vous plaît") && body.includes("please (formal or plural)")));
 
     const pending = await findPendingQuiz(user.id);
     assert.ok(pending?.quizItems);
     const [item] = parseQuizItems(pending.quizItems);
     assert.ok(item.type === "new");
     const reply = await handleReply(user, "abc"[item.correctIndex]);
+    assert.match(reply.text, /please \(formal or plural\)/);
     assert.match(reply.text, /S'il vous plaît, attendez ici\./);
     assert.match(reply.text, /Please wait here\./);
     assert.equal(await prisma.card.count({ where: { userId, wordId: please.id } }), 1);
