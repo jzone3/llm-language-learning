@@ -87,6 +87,7 @@ async function main() {
     await gradeAnswers("es", [...review], "amiga");
     await generateSentence("es", "gracias", "thank you");
     assert.match(requests[2].system, /amie for ami.*oe for œ.*non for nom/);
+    assert.match(requests[2].system, /a missing or wrong article/);
     assert.doesNotMatch(requests[3].system, /amie for ami/);
     assert.doesNotMatch(requests[4].system, /idiomatic everyday French/);
     await gradeSceneAnswer({
@@ -94,6 +95,7 @@ async function main() {
       translation: "friend", userReply: "amie", includeHint: true,
     });
     assert.match(requests[5].system, /amie for ami.*oe for œ.*non for nom/);
+    assert.match(requests[5].system, /a missing or wrong article/);
     console.log(`French curriculum smoke passed: ${words.length} seeded entries, placement, quiz/reveal, review prompt, and non-French prompt isolation (API stubs).`);
   } finally {
     globalThis.fetch = originalFetch;
