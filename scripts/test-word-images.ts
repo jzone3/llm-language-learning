@@ -3,7 +3,8 @@
 import http from "node:http";
 
 const calls = { responses: 0, images: 0, blobs: [] as string[], prompts: [] as string[] };
-let sceneMode: "nod" | "refuse" | "fail" = "nod";
+let sceneMode: "nod" | "refuse" | "fail" | "takeover" = "nod";
+let checks = 0;
 
 const server = http.createServer((req, res) => {
   let body = "";
@@ -11,6 +12,12 @@ const server = http.createServer((req, res) => {
   req.on("end", () => {
     const url = new URL(req.url!, "http://x");
     if (url.pathname.endsWith("/responses")) {
+      if (body.includes("input_image")) {
+        checks++;
+        const clear = sceneMode !== "takeover";
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ id: "c", object: "response", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({ clear, reads_as: clear ? "ok" : "floating" }), annotations: [] }] }] }));
+      }
       calls.responses++;
       if (sceneMode === "fail") { res.writeHead(500); return res.end("{}"); }
       const scene = sceneMode === "refuse"
@@ -80,6 +87,16 @@ async function main() {
   const before = calls.images;
   await getOrCreateWordImageUrl(coffee);
   check(calls.images === before + 1 && calls.prompts.at(-1)!.includes('the concept "coffee"'), "scene-design failure falls back to plain scene");
+
+  check(checks === 1, `meaning check ran only for scenes with a nod (checks=${checks})`);
+
+  sceneMode = "takeover";
+  const house = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "house / home" } });
+  const n = calls.images;
+  const houseUrl = await getOrCreateWordImageUrl(house);
+  check(calls.images === n + 2 && calls.prompts.at(-1)!.includes('the concept "house / home"'), "nod that takes over the meaning is redrawn plain");
+  const fr = await prisma.word.findFirstOrThrow({ where: { language: "fr", translation: "house" } });
+  check(fr.imageUrl === houseUrl && houseUrl.includes("/word-house-"), "'house' (fr) shares the 'house / home' (es) image");
 
   await prisma.$disconnect();
   server.close();

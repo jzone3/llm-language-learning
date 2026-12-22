@@ -109,23 +109,82 @@ async function renderImage(prompt: string): Promise<{ data: Buffer; contentType:
  * Generate an illustration for a word with OpenAI Images. Returns the encoded bytes.
  * If the image model refuses a pop-culture scene (e.g. a copyrighted character), retries with a plain scene.
  */
+/**
+ * Ask a vision model whether a learner would guess the meaning from the picture alone, without
+ * knowing the reference. Fails open (returns true) so a checker outage never blocks images.
+ */
+export async function imageShowsMeaning(
+  image: { data: Buffer; contentType: string },
+  word: Pick<Word, "translation" | "kind">
+): Promise<boolean> {
+  try {
+    const res = await openai.responses.create({
+      model: SCENE_MODEL,
+      input: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "input_text",
+              text: `A language learner sees this picture next to a new vocabulary item. Without knowing any pop-culture reference in it, would they immediately read it as "${word.translation}" and not as something else? Reply with only a JSON object: {"clear": true|false, "reads_as": "<what it mostly looks like>"}`,
+            },
+            {
+              type: "input_image",
+              image_url: `data:${image.contentType};base64,${image.data.toString("base64")}`,
+              detail: "low",
+            },
+          ],
+        },
+      ],
+    });
+    const parsed = JSON.parse(res.output_text.match(/\{[\s\S]*\}/)?.[0] ?? "{}") as { clear?: unknown; reads_as?: unknown };
+    if (parsed.clear === false) {
+      console.warn(`word image for "${word.translation}" reads as "${String(parsed.reads_as)}", redrawing plain`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`word image meaning check failed for "${word.translation}"`, err);
+    return true;
+  }
+}
+
+/**
+ * Generate an illustration for a word with OpenAI Images. Returns the encoded bytes.
+ * A scene with a pop-culture nod is redrawn plain if the image model refuses it (e.g. a
+ * copyrighted character) or if the nod takes over and the picture no longer reads as the meaning.
+ */
 export async function generateWordImage(
   word: Pick<Word, "translation" | "kind">
 ): Promise<{ data: Buffer; contentType: string; scene: ImageScene }> {
   const scene = await designWordScene(word);
-  try {
-    return { ...(await renderImage(wordImagePrompt(scene))), scene };
-  } catch (err) {
-    if (!scene.nod || !(err instanceof OpenAI.APIError) || err.status !== 400) throw err;
-    console.warn(`word image for "${word.translation}" refused with nod "${scene.nod}", retrying plain`, err.message);
-    const plain = plainScene(word);
-    return { ...(await renderImage(wordImagePrompt(plain))), scene: plain };
+  if (scene.nod) {
+    try {
+      const image = await renderImage(wordImagePrompt(scene));
+      if (await imageShowsMeaning(image, word)) return { ...image, scene };
+    } catch (err) {
+      if (!(err instanceof OpenAI.APIError) || err.status !== 400) throw err;
+      console.warn(`word image for "${word.translation}" refused with nod "${scene.nod}", retrying plain`, err.message);
+    }
   }
+  const plain = scene.nod ? plainScene(word) : scene;
+  return { ...(await renderImage(wordImagePrompt(plain))), scene: plain };
 }
 
-/** Words in every language that share a meaning share one illustration. */
+/** The first sense of a translation ("house / home" -> "house"), lowercased: the key a shared image is stored under. */
+function primaryGloss(translation: string): string {
+  return translation.split("/")[0].trim().toLowerCase();
+}
+
+/** Words in every language that share a meaning (same kind and first sense) share one illustration. */
 function sameMeaning(word: Pick<Word, "translation" | "kind">) {
-  return { translation: { equals: word.translation.trim(), mode: "insensitive" as const }, kind: word.kind };
+  const gloss = primaryGloss(word.translation);
+  return {
+    kind: word.kind,
+    OR: [gloss, `${gloss}/`, `${gloss} /`].map((prefix, i) => ({
+      translation: i === 0 ? { equals: prefix, mode: "insensitive" as const } : { startsWith: prefix, mode: "insensitive" as const },
+    })),
+  };
 }
 
 function isCurrentStyle(url: string | null | undefined): url is string {
@@ -133,7 +192,7 @@ function isCurrentStyle(url: string | null | undefined): url is string {
 }
 
 function meaningBlobPath(word: Pick<Word, "translation" | "kind">, ext: string): string {
-  const key = `${word.kind}:${word.translation.trim().toLowerCase()}`;
+  const key = `${word.kind}:${primaryGloss(word.translation)}`;
   const slug = key.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 10);
   return `word-images/${IMAGE_STYLE}/${slug}-${hash}.${ext}`;
@@ -141,7 +200,7 @@ function meaningBlobPath(word: Pick<Word, "translation" | "kind">, ext: string):
 
 /**
  * Return the cached public URL for a word's illustration, generating and uploading it to
- * Vercel Blob on first use. One image per meaning (English translation + kind), shared by
+ * Vercel Blob on first use. One image per meaning (first sense of the English translation + kind), shared by
  * every language and user.
  */
 export async function getOrCreateWordImageUrl(word: Word): Promise<string> {
