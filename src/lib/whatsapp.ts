@@ -1,7 +1,10 @@
 import { prisma } from "./db";
 import crypto from "crypto";
+import type { QuizItem } from "./engine";
 
-const GRAPH_BASE = "https://graph.facebook.com/v21.0";
+function graphBase() {
+  return (process.env.WHATSAPP_GRAPH_BASE ?? "https://graph.facebook.com/v21.0").replace(/\/$/, "");
+}
 
 function accessToken() {
   return process.env.WHATSAPP_ACCESS_TOKEN ?? "";
@@ -13,10 +16,10 @@ export async function sendWhatsApp(params: {
   to: string; // E.164, e.g. +14155551234
   body: string;
   kind: string;
-  quizItems?: { cardId: string; prompt: string; answer: string }[];
+  quizItems?: QuizItem[];
 }) {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${GRAPH_BASE}/${phoneNumberId}/messages`, {
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken()}`,
@@ -44,6 +47,43 @@ export async function sendWhatsApp(params: {
   });
 }
 
+/** Send a WhatsApp image message (public HTTPS jpeg/png URL, ≤5MB) with a caption and log it. */
+export async function sendWhatsAppImage(params: {
+  userId: string;
+  to: string;
+  imageUrl: string;
+  caption: string;
+  kind: string;
+}) {
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken()}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to: params.to.replace(/^\+/, ""),
+      type: "image",
+      image: { link: params.imageUrl, caption: params.caption },
+    }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`WhatsApp image send failed: ${res.status} ${detail}`);
+  }
+  return prisma.message.create({
+    data: {
+      userId: params.userId,
+      direction: "out",
+      kind: params.kind,
+      body: params.caption,
+      mediaUrl: params.imageUrl,
+    },
+  });
+}
+
 /**
  * Send the verification code via an approved authentication template when
  * WHATSAPP_VERIFY_TEMPLATE is set. Business-initiated messages to numbers with no
@@ -61,7 +101,7 @@ export async function sendVerifyCode(params: { userId: string; to: string; code:
     });
   }
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${GRAPH_BASE}/${phoneNumberId}/messages`, {
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken()}`,
@@ -95,9 +135,108 @@ export async function sendVerifyCode(params: { userId: string; to: string; code:
   });
 }
 
+export type TemplateComponent =
+  | { type: "header"; parameters: { type: "image"; image: { link: string } | { id: string } }[] }
+  | { type: "body"; parameters: { type: "text"; text: string }[] }
+  | {
+      type: "button";
+      sub_type: "url" | "quick_reply";
+      index: string;
+      parameters: { type: "text" | "payload"; text?: string; payload?: string }[];
+    };
+
+/**
+ * Make a string safe to use as a template parameter value. The Cloud API rejects
+ * parameters containing newlines, tabs, or more than 4 consecutive spaces
+ * ("Param text cannot have new-line/tab characters or more than 4 consecutive spaces").
+ * Each original line is wrapped in a Unicode bidi isolate (FSI…PDI) so RTL terms and
+ * Latin text keep their visual order once they share a line.
+ */
+export function templateParamText(text: string, lineSeparator = " | "): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\t/g, " ").replace(/ {2,}/g, " ").trim())
+    .filter((line) => line.length > 0)
+    .map((line) => `\u2068${line}\u2069`)
+    .join(lineSeparator);
+}
+
+/**
+ * Send an approved message template (e.g. a UTILITY template for the daily quiz)
+ * and optionally log it as an outbound Message. Templates are the only way to
+ * message a learner outside the 24h customer-service window.
+ */
+export async function sendTemplate(
+  to: string,
+  name: string,
+  languageCode: string,
+  components: TemplateComponent[],
+  log?: { userId: string; kind: string; body: string; quizItems?: object[] }
+) {
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken()}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to: to.replace(/^\+/, ""),
+      type: "template",
+      template: { name, language: { code: languageCode }, components },
+    }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`WhatsApp template "${name}" send failed: ${res.status} ${detail}`);
+  }
+  if (!log) return null;
+  return prisma.message.create({
+    data: {
+      userId: log.userId,
+      direction: "out",
+      kind: log.kind,
+      body: log.body,
+      quizItems: log.quizItems ? JSON.stringify(log.quizItems) : null,
+    },
+  });
+}
+
+/**
+ * Send a short daily reminder via an approved UTILITY template when
+ * WHATSAPP_REMINDER_TEMPLATE is set. Business-initiated sends outside the 24h
+ * customer-service window require an approved template in production; replying
+ * reopens the 24h window so the full lesson can be sent free-form.
+ * Falls back to plain text when WHATSAPP_REMINDER_TEMPLATE is unset (dev/test).
+ */
+export async function sendDailyReminder(params: {
+  userId: string;
+  to: string;
+  language: string;
+}) {
+  const template = process.env.WHATSAPP_REMINDER_TEMPLATE;
+  const body = `Your scheduled ${params.language} lesson is ready — reply to start.`;
+  if (!template) {
+    return sendWhatsApp({
+      userId: params.userId,
+      to: params.to,
+      body,
+      kind: "reminder",
+    });
+  }
+  return sendTemplate(
+    params.to,
+    template,
+    process.env.WHATSAPP_REMINDER_TEMPLATE_LANG ?? "en",
+    [{ type: "body", parameters: [{ type: "text", text: params.language }] }],
+    { userId: params.userId, kind: "reminder", body }
+  );
+}
+
 /** Download an inbound media file (e.g. a voice note) by its Cloud API media id. */
 export async function fetchWhatsAppMedia(mediaId: string): Promise<{ data: ArrayBuffer; contentType: string }> {
-  const metaRes = await fetch(`${GRAPH_BASE}/${mediaId}`, {
+  const metaRes = await fetch(`${graphBase()}/${mediaId}`, {
     headers: { Authorization: `Bearer ${accessToken()}` },
   });
   if (!metaRes.ok) throw new Error(`WhatsApp media lookup failed: ${metaRes.status}`);
