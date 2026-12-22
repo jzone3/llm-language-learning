@@ -2,7 +2,9 @@ import { prisma } from "./db";
 import crypto from "crypto";
 import type { QuizItem } from "./engine";
 
-const GRAPH_BASE = process.env.WHATSAPP_GRAPH_BASE ?? "https://graph.facebook.com/v21.0";
+function graphBase() {
+  return (process.env.WHATSAPP_GRAPH_BASE ?? "https://graph.facebook.com/v21.0").replace(/\/$/, "");
+}
 
 function accessToken() {
   return process.env.WHATSAPP_ACCESS_TOKEN ?? "";
@@ -17,7 +19,7 @@ export async function sendWhatsApp(params: {
   quizItems?: QuizItem[];
 }) {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${GRAPH_BASE}/${phoneNumberId}/messages`, {
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken()}`,
@@ -54,7 +56,7 @@ export async function sendWhatsAppImage(params: {
   kind: string;
 }) {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${GRAPH_BASE}/${phoneNumberId}/messages`, {
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken()}`,
@@ -99,7 +101,7 @@ export async function sendVerifyCode(params: { userId: string; to: string; code:
     });
   }
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${GRAPH_BASE}/${phoneNumberId}/messages`, {
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken()}`,
@@ -172,7 +174,7 @@ export async function sendTemplate(
   log?: { userId: string; kind: string; body: string; quizItems?: object[] }
 ) {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${GRAPH_BASE}/${phoneNumberId}/messages`, {
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken()}`,
@@ -201,9 +203,40 @@ export async function sendTemplate(
   });
 }
 
+/**
+ * Send a short daily reminder via an approved UTILITY template when
+ * WHATSAPP_REMINDER_TEMPLATE is set. Business-initiated sends outside the 24h
+ * customer-service window require an approved template in production; replying
+ * reopens the 24h window so the full lesson can be sent free-form.
+ * Falls back to plain text when WHATSAPP_REMINDER_TEMPLATE is unset (dev/test).
+ */
+export async function sendDailyReminder(params: {
+  userId: string;
+  to: string;
+  language: string;
+}) {
+  const template = process.env.WHATSAPP_REMINDER_TEMPLATE;
+  const body = `Your scheduled ${params.language} lesson is ready — reply to start.`;
+  if (!template) {
+    return sendWhatsApp({
+      userId: params.userId,
+      to: params.to,
+      body,
+      kind: "reminder",
+    });
+  }
+  return sendTemplate(
+    params.to,
+    template,
+    process.env.WHATSAPP_REMINDER_TEMPLATE_LANG ?? "en",
+    [{ type: "body", parameters: [{ type: "text", text: params.language }] }],
+    { userId: params.userId, kind: "reminder", body }
+  );
+}
+
 /** Download an inbound media file (e.g. a voice note) by its Cloud API media id. */
 export async function fetchWhatsAppMedia(mediaId: string): Promise<{ data: ArrayBuffer; contentType: string }> {
-  const metaRes = await fetch(`${GRAPH_BASE}/${mediaId}`, {
+  const metaRes = await fetch(`${graphBase()}/${mediaId}`, {
     headers: { Authorization: `Bearer ${accessToken()}` },
   });
   if (!metaRes.ok) throw new Error(`WhatsApp media lookup failed: ${metaRes.status}`);
