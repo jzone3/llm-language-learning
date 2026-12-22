@@ -31,7 +31,10 @@ async function main() {
     globalThis.fetch = async (_input, init) => {
       const { messages } = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
       prompts.push(messages[0].content);
-      return Response.json({ choices: [{ message: { content: JSON.stringify({ sentence: "Я ем суп.", sentence_en: "I'm eating soup." }) } }] });
+      const example = prompts.length === 1
+        ? { sentence: "Я ем суп.", sentence_en: "I'm eating soup.", reading: "Ya yem sup." }
+        : { sentence: "Como sopa.", sentence_en: "I'm eating soup." };
+      return Response.json({ choices: [{ message: { content: JSON.stringify(example) } }] });
     };
     try {
       const { generateSentence } = await import("../src/lib/llm");

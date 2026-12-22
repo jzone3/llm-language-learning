@@ -17,10 +17,10 @@ test("Mandarin lesson generation and vocabulary grading send Mandarin-specific g
   process.env.OPENAI_API_KEY = "stub";
   const prompts: string[] = [];
   const responses = [
-    { sentence: "我买了一本书。", sentence_en: "I bought a book." },
+    { sentence: "我买了一本书。", sentence_en: "I bought a book.", reading: "Wǒ mǎi le yì běn shū." },
     { results: [{ answer: "買", correct: true, feedback: "✓" }] },
     { sentence: "Compré un libro.", sentence_en: "I bought a book." },
-    { scene: "You buy a book.", sentence: "我___了一本书。" },
+    { scene: "You buy a book.", sentence: "我___了一本书。", reading: "Wǒ ___ le yì běn shū." },
     { correct: true, feedback: "Correct!" },
   ];
   t.mock.method(globalThis, "fetch", async (_input: string, init: RequestInit) => {

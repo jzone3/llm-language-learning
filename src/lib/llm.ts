@@ -16,6 +16,16 @@ const SCENE_GUIDANCE: Record<string, string> = {
   zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin, and natural measure words where applicable.",
 };
 
+const READING_SYSTEMS: Record<string, string> = {
+  ja: "Hepburn romaji",
+  ko: "Revised Romanization",
+  zh: "pinyin with tone marks",
+  ru: "beginner-friendly Latin transliteration",
+  he: "beginner-friendly Latin transliteration of modern Hebrew",
+};
+
+const BLANK_LINE = /^[^_\r\n]*___[^_\r\n]*$/;
+
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 const MODEL = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
@@ -34,7 +44,11 @@ async function jsonCall<T>(schema: z.ZodType<T>, system: string, user: string, t
 }
 
 /** Return a short example sentence for a word, SMS-friendly. */
-export async function generateSentence(language: string, term: string, translation: string) {
+export async function generateSentence(language: string, term: string, translation: string): Promise<{
+  sentence: string;
+  sentence_en: string;
+  reading?: string;
+}> {
   const example = language === "it" ? ITALIAN_EXAMPLES.get(term) : undefined;
   if (example) {
     const [sentence, sentence_en] = example;
@@ -42,9 +56,12 @@ export async function generateSentence(language: string, term: string, translati
   }
 
   const schema = z.object({ sentence: z.string(), sentence_en: z.string() });
+  const readingSystem = READING_SYSTEMS[language];
+  const guidance = readingSystem ? ` Give the reading of the full example sentence in ${readingSystem}, on one line.` : "";
+  const readingField = readingSystem ? ', "reading": "..."' : "";
   return jsonCall(
-    schema,
-    `You write ultra-short beginner example sentences for ${LANGUAGE_NAMES[language] ?? language} vocabulary. Max 8 words. Use only very common words besides the target word.${EXAMPLE_GUIDANCE[language] ?? ""} Return JSON {"sentence": "...", "sentence_en": "..."}.`,
+    readingSystem ? schema.extend({ reading: z.string().trim().regex(/^[^\r\n]+$/) }) : schema,
+    `You write ultra-short beginner example sentences for ${LANGUAGE_NAMES[language] ?? language} vocabulary. Max 8 words. Use only very common words besides the target word.${EXAMPLE_GUIDANCE[language] ?? ""}${guidance} Return JSON {"sentence": "...", "sentence_en": "..."${readingField}}.`,
     `Word: ${term} (${translation})`
   );
 }
@@ -101,14 +118,20 @@ export async function generateSceneQuiz(input: {
   transliteration?: string | null;
   kind: string;
   level: string;
-}) {
+}): Promise<{ scene: string; sentence: string; reading?: string }> {
+  const blankLine = z.string().trim().regex(BLANK_LINE, "Use exactly one blank on a single line");
   const schema = z.object({
     scene: z.string().trim().min(1),
-    sentence: z.string().trim().regex(/^[^_\r\n]*___[^_\r\n]*$/, "Use exactly one blank on a single line"),
+    sentence: blankLine,
   });
+  const readingSystem = READING_SYSTEMS[input.language];
+  const guidance = readingSystem
+    ? ` Give the reading of the blanked sentence in ${readingSystem}, on one line. Romanize only the visible words and keep exactly one ___ in the same place; do not spell out any part of the missing answer in the reading.`
+    : "";
+  const readingField = readingSystem ? ', "reading": "Target-language reading with the same blank"' : "";
   return jsonCall(
-    schema,
-    `You write a short WhatsApp vocabulary quiz for a ${LANGUAGE_NAMES[input.language] ?? input.language} learner at ${input.level} level. Set up a vivid, everyday situation in 1–2 short English sentences. Then write a natural example sentence in the target language, using familiar words and replacing the entire target vocabulary item with exactly one ___ blank. The scene and the sentence together should cue the intended meaning.${SCENE_GUIDANCE[input.language] ?? ""} Never include the answer or its transliteration. Return JSON {"scene": "English situation", "sentence": "Target-language sentence with a blank"}.`,
+    readingSystem ? schema.extend({ reading: blankLine }) : schema,
+    `You write a short WhatsApp vocabulary quiz for a ${LANGUAGE_NAMES[input.language] ?? input.language} learner at ${input.level} level. Set up a vivid, everyday situation in 1–2 short English sentences. Then write a natural example sentence in the target language, using familiar words and replacing the entire target vocabulary item with exactly one ___ blank. The scene and the sentence together should cue the intended meaning.${SCENE_GUIDANCE[input.language] ?? ""} Never include the answer or its transliteration.${guidance} Return JSON {"scene": "English situation", "sentence": "Target-language sentence with a blank"${readingField}}.`,
     JSON.stringify(input)
   );
 }
