@@ -5,7 +5,7 @@ import { ITALIAN_EXAMPLES } from "./italian-examples";
 import type { QuizItem } from "./engine";
 
 const EXAMPLE_GUIDANCE: Record<string, string> = {
-  zh: " Use simplified Chinese characters with Chinese punctuation. Use the given term in the sense of the English gloss, in natural spoken Mandarin; don't translate English word for word. A set phrase can stand alone or be used in a short line of dialogue. Use natural measure words when counting (e.g. 一本书, 一辆车, 一杯水). The English should sound natural and convey the same meaning and tone.",
+  zh: " Use simplified Chinese characters with Chinese punctuation. Use the given term in the sense and register of the English gloss, in natural spoken Mandarin; don't translate English word for word (never put 请 at the end of a sentence, never use 是 before plain adjectives, and negate 有 with 没/没有, not 不). A set phrase or slang item can stand alone or appear in a short casual line of dialogue (e.g. use 你好吗？ as a sincere check-in after time apart, not casual small talk). Use natural measure words when counting (e.g. 一本书, 一辆车, 一杯水). Use standard pinyin with tone marks (and ü, not v/u:) in the reading. The English should sound natural and convey the same meaning and tone.",
   pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Illustrate the specific sense and register in the gloss, not a different meaning of the same word. Use correct accents and natural articles where appropriate. Inflect single words as needed; show fixed expressions as they are used in conversation. For obrigado, use the form in the entry. Translate the whole example into natural English.",
   fr: " Write idiomatic everyday French as used in France, not a literal translation from English. Use the target in one of its glossed senses and match its register. Use natural articles and inflect the target word as needed. Give the English meaning of the whole example.",
   ru: " Treat parenthetical notes in the target term as sense labels, not words to reproduce. Use the intended sense in an idiomatic Russian sentence, inflecting naturally and using ё where appropriate. Translate the whole sentence into natural English.",
@@ -13,7 +13,7 @@ const EXAMPLE_GUIDANCE: Record<string, string> = {
 
 const SCENE_GUIDANCE: Record<string, string> = {
   fr: " Write idiomatic everyday French as used in France and match the register of the gloss.",
-  zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin, and natural measure words where applicable.",
+  zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin matching the register of the gloss (avoid textbook calques like sentence-final 请, 是 before plain adjectives, or 你好吗？ as casual small talk), and natural measure words where applicable.",
 };
 
 const READING_SYSTEMS: Record<string, string> = {
@@ -106,7 +106,7 @@ export type GradedAnswer = { correct: boolean; feedback: string };
 const ARTICLE_GUIDANCE = 'a missing or wrong article (e.g. "Haus" or "der Haus" for "das Haus")';
 
 const REVIEW_GUIDANCE: Record<string, string> = {
-  zh: "\nFor Mandarin review, grade only the target vocabulary, not sentence grammar. A word or short phrase is enough. Accept equivalent simplified or traditional characters and recognizable pinyin with tone marks, tone numbers, or no tones. Allow pinyin spacing and normal tone sandhi. Do not count a different word as correct just because it looks or sounds similar (e.g. 卖 mài is not 买 mǎi).",
+  zh: "\nFor Mandarin review, grade only the target vocabulary, not sentence grammar. A word or short phrase is enough. Accept equivalent simplified or traditional characters and recognizable pinyin with tone marks, tone numbers, or no tones (including v or u for ü). Allow pinyin spacing, normal tone sandhi, and optional erhua (e.g. 没事 for 没事儿). Do not count a different word as correct just because it looks or sounds similar (e.g. 卖 mài is not 买 mǎi).",
   pt: " For Portuguese review, check the vocabulary meaning, not grammar: accept obrigado and obrigada for thanking, and accept equivalents in Brazilian Portuguese that fit the English clue. Do not mark a different word correct just because the only difference is an accent (e.g. avó for avô).",
   fr: " Accept valid gender variants where the English prompt does not specify gender (e.g. amie for ami), optional articles on nouns, and oe for œ. Do not treat a distinct French word with the wrong meaning (e.g. non for nom) as a typo.",
 };
