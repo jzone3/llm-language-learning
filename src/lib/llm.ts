@@ -4,16 +4,26 @@ import { LANGUAGE_NAMES } from "./words";
 import { ITALIAN_EXAMPLES } from "./italian-examples";
 import type { QuizItem } from "./engine";
 
+const SPANISH_USAGE = " Use natural, conversational Spanish in a sense and register given by the gloss. Follow its regional cues; otherwise use widely understood vocabulary. Use natural articles and agreement (e.g. el agua fría, la mano derecha). Inflect the term as needed. If the target lists variants separated by a slash, use just the form that fits the context.";
+
 const EXAMPLE_GUIDANCE: Record<string, string> = {
-  zh: " Use simplified Chinese characters with Chinese punctuation. Use the given term in the sense of the English gloss, in natural spoken Mandarin; don't translate English word for word. A set phrase can stand alone or be used in a short line of dialogue. Use natural measure words when counting (e.g. 一本书, 一辆车, 一杯水). The English should sound natural and convey the same meaning and tone.",
+  es: `${SPANISH_USAGE} Translate the whole example into natural English.`,
+  zh: " Use simplified Chinese characters with Chinese punctuation. Use the given term in the sense and register of the English gloss, in natural spoken Mandarin; don't translate English word for word (never put 请 at the end of a sentence, never use 是 before plain adjectives, and negate 有 with 没/没有, not 不). A set phrase or slang item can stand alone or appear in a short casual line of dialogue (e.g. use 你好吗？ as a sincere check-in after time apart, not casual small talk). Use natural measure words when counting (e.g. 一本书, 一辆车, 一杯水). Use standard pinyin with tone marks (and ü, not v/u:) in the reading. The English should sound natural and convey the same meaning and tone.",
   pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Illustrate the specific sense and register in the gloss, not a different meaning of the same word. Use correct accents and natural articles where appropriate. Inflect single words as needed; show fixed expressions as they are used in conversation. For obrigado, use the form in the entry. Translate the whole example into natural English.",
   fr: " Write idiomatic everyday French as used in France, not a literal translation from English. Use the target in one of its glossed senses and match its register. Use natural articles and inflect the target word as needed. Give the English meaning of the whole example.",
+  de: " Write idiomatic everyday German and match the specific sense and register in the gloss (e.g. Kohle as cash, not coal). Capitalize nouns and inflect naturally; the article in the entry shows gender and need not be copied. Show a fixed expression in a natural line of dialogue. Translate the whole example into English.",
   ru: " Treat parenthetical notes in the target term as sense labels, not words to reproduce. Use the intended sense in an idiomatic Russian sentence, inflecting naturally and using ё where appropriate. Translate the whole sentence into natural English.",
+  he: " Write natural, everyday modern Israeli Hebrew without niqqud (except where needed to disambiguate, such as שָׁם), not literary Hebrew or a word-for-word translation from English. Use the target in its glossed sense and register, inflecting verbs and adjectives naturally (and pairing אף פעם with לא). Translate the whole example into natural English.",
 };
 
 const SCENE_GUIDANCE: Record<string, string> = {
+  es: SPANISH_USAGE,
   fr: " Write idiomatic everyday French as used in France and match the register of the gloss.",
-  zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin, and natural measure words where applicable.",
+  pt: " Use natural, everyday Brazilian Portuguese unless the gloss explicitly labels the target as usage from Portugal. Match the sense and register in the gloss, and make sure a natural form of the target fits the blank.",
+  zh: " Use simplified Chinese characters and Chinese punctuation, natural spoken Mandarin matching the register of the gloss (avoid textbook calques like sentence-final 请, 是 before plain adjectives, or 你好吗？ as casual small talk), and natural measure words where applicable.",
+  ru: " Write idiomatic everyday Russian, using ё where appropriate. Treat parenthetical notes in the target term as sense labels, not words to reproduce. Choose familiar collocations and cues that distinguish the intended sense and register: for example, distinguish having something from eating it, and going somewhere on foot from arriving there. Use the target's natural inflected form before blanking it; don't make the blank a grammar exercise.",
+  he: " Write natural, everyday modern Israeli Hebrew without niqqud and match the register of the gloss.",
+  de: " Use idiomatic German and a concrete situation that distinguishes the intended sense (e.g. knowing a fact vs. being familiar with someone). Cue one vocabulary item, not a grammar form. A noun may be answered without its article; if a noun needs a determiner, leave that outside the blank. For a fixed expression, blank the whole phrase, not just one word in it.",
 };
 
 const READING_SYSTEMS: Record<string, string> = {
@@ -106,9 +116,17 @@ export type GradedAnswer = { correct: boolean; feedback: string };
 const ARTICLE_GUIDANCE = 'a missing or wrong article (e.g. "Haus" or "der Haus" for "das Haus")';
 
 const REVIEW_GUIDANCE: Record<string, string> = {
-  zh: "\nFor Mandarin review, grade only the target vocabulary, not sentence grammar. A word or short phrase is enough. Accept equivalent simplified or traditional characters and recognizable pinyin with tone marks, tone numbers, or no tones. Allow pinyin spacing and normal tone sandhi. Do not count a different word as correct just because it looks or sounds similar (e.g. 卖 mài is not 买 mǎi).",
+  zh: "\nFor Mandarin review, grade only the target vocabulary, not sentence grammar. A word or short phrase is enough. Accept equivalent simplified or traditional characters and recognizable pinyin with tone marks, tone numbers, or no tones (including v or u for ü). Allow pinyin spacing, normal tone sandhi, and optional erhua (e.g. 没事 for 没事儿). Do not count a different word as correct just because it looks or sounds similar (e.g. 卖 mài is not 买 mǎi).",
   pt: " For Portuguese review, check the vocabulary meaning, not grammar: accept obrigado and obrigada for thanking, and accept equivalents in Brazilian Portuguese that fit the English clue. Do not mark a different word correct just because the only difference is an accent (e.g. avó for avô).",
   fr: " Accept valid gender variants where the English prompt does not specify gender (e.g. amie for ami), optional articles on nouns, and oe for œ. Do not treat a distinct French word with the wrong meaning (e.g. non for nom) as a typo.",
+  ru: " Grade vocabulary, not grammar: accept the dictionary form or a recognizable inflection, е for ё, and natural synonyms that fit the clue (e.g. круто and классно for an informal 'cool!'). Parenthetical sense labels are not part of the answer.",
+  he: " For Hebrew review, check only the target vocabulary, not sentence grammar. Accept Hebrew script (with or without niqqud, and standard ktiv male/haser spelling variants like בלגן/בלאגן) or common Latin transliterations (e.g. ch/kh/h for ח/כ, ts/tz for צ, v/w for וו). Accept valid gender/number inflections when gender is unspecified (e.g. אני לא מבין / אני לא מבינה) and common spoken Israeli equivalents that fit the clue (e.g. פה for כאן, אוטו for מכונית). Do not count a different Hebrew word with another meaning as a typo.",
+};
+
+const NO_IDEA_GUIDANCE: Record<string, string> = {
+  pt: ' Exception: "no idea" is correct when it translates the term, as in "não faço ideia".',
+  ru: ' Exception: "no idea" is correct when it translates the term, as in "понятия не имею"; record it as the learner’s answer, not as a skipped item.',
+  de: ' Exception: if the displayed German is "keine Ahnung", "no idea" is the correct English meaning. Match it to that item as an answer, not as a skipped item.',
 };
 
 export async function generateSceneQuiz(input: {
@@ -209,7 +227,7 @@ export async function gradeAnswers(
     schema,
     `You grade a ${LANGUAGE_NAMES[language] ?? language} vocabulary quiz answered over WhatsApp. Items are numbered and come in two types:
 - "review": the learner must produce the ${LANGUAGE_NAMES[language] ?? language} word/phrase for an English prompt. Be lenient: accept misspellings and typos (a letter or two off, e.g. "grasias" for "gracias"), missing accents, ${ARTICLE_GUIDANCE}, romanized transliterations of non-Latin scripts, and reasonable synonyms. If a native speaker would clearly recognize the intended word, it is correct.${REVIEW_GUIDANCE[language] ?? ""}
-- "multiple_choice": a ${LANGUAGE_NAMES[language] ?? language} word was shown with lettered English meanings. Correct if the learner gives the correct letter (a/b/c), the correct option's text or any one of its alternatives (an option like "hello / peace" lists alternate meanings; "peace" alone is correct), or a synonym/paraphrase of it ("hi" for "hello"). A different letter, a different option's text, or "idk"/"?"/"no idea" is incorrect.${language === "pt" ? ' Exception: "no idea" is correct when it translates the term, as in "não faço ideia".' : ""}
+- "multiple_choice": a ${LANGUAGE_NAMES[language] ?? language} word was shown with lettered English meanings. Correct if the learner gives the correct letter (a/b/c), the correct option's text or any one of its alternatives (an option like "hello / peace" lists alternate meanings; "peace" alone is correct), or a synonym/paraphrase of it ("hi" for "hello"). A different letter, a different option's text, or "idk"/"?"/"no idea" is incorrect.${NO_IDEA_GUIDANCE[language] ?? ""}
 The learner may answer in order, separated by commas/newlines/numbers, or answer only some items; match answers to items by position (and by explicit numbers when present). A bare letter a/b/c is an answer to a multiple_choice item, never to a review item. For each item return {"answer": "<the learner's text for this item, verbatim, or null if they gave none>", "correct": bool, "feedback": "<= 8 words, e.g. '✓' or 'close: it's X'"}. An item with answer null is incorrect with feedback "no answer". Return JSON {"results": [...]} with exactly one result per item, in order.`,
     JSON.stringify({ quiz, learner_reply: userReply }),
     0
