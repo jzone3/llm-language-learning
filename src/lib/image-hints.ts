@@ -1,5 +1,5 @@
 /**
- * JZ's per-meaning art direction, keyed by the first sense of the English translation (lowercase).
+ * JZ's per-meaning art direction, keyed by `meaningGloss` of the English translation (first sense, lowercase, no register notes).
  * The scene designer must follow a hint; add one whenever a reviewed picture misses.
  */
 export const IMAGE_HINTS: Record<string, string> = {
