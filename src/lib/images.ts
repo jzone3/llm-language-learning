@@ -294,7 +294,11 @@ export async function getOrCreateWordImageUrl(word: Word): Promise<string> {
     return shared.imageUrl;
   }
 
-  const { data, contentType } = await generateWordImage(word);
+  return storeWordImage(word, await generateWordImage(word));
+}
+
+/** Upload an illustration for a meaning and point every language's word with that meaning at it. */
+export async function storeWordImage(word: Pick<Word, "translation" | "kind">, { data, contentType }: Image): Promise<string> {
   const ext = contentType === "image/png" ? "png" : "jpg";
   const blob = await put(meaningBlobPath(word, ext), data, {
     access: "public",
