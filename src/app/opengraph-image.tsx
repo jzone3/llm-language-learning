@@ -6,7 +6,7 @@ export const alt = `${SITE_NAME} — ${SITE_TAGLINE}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-const QUIZ_LINES = ['1. "water" in Hebrew?', '2. "thank you" in Hebrew?', "3. New — guess the meaning:"];
+const QUIZ_LINES = ["New word — guess what it means:"];
 
 // Satori lays Hebrew out left-to-right, so feed it the glyphs in visual order.
 const SHALOM_VISUAL = Array.from("שלום").reverse().join("");
@@ -71,7 +71,6 @@ export default function OpenGraphImage() {
             ))}
             <div style={{ display: "flex", fontSize: 30, fontWeight: 700, color: "#171717" }}>{SHALOM_VISUAL}</div>
             <div style={{ display: "flex", color: "#737373" }}>shalom</div>
-            <div style={{ display: "flex" }}>a) hello&nbsp;&nbsp;b) bread&nbsp;&nbsp;c) water</div>
           </div>
         </div>
       </div>

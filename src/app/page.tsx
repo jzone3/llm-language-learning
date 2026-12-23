@@ -95,32 +95,48 @@ export default function Home() {
                 What a day looks like
               </h2>
               <p className="mt-2 text-neutral-600">
-                A real exchange for a Hebrew learner on day 6. The quiz is only questions; the reply
-                is where you learn.
+                A real exchange for a Hebrew learner on day 6. One question at a time: you answer, and
+                the reply teaches the word and asks the next one.
               </p>
               <ol className="mt-6 flex flex-col gap-3 rounded-2xl border border-neutral-200 bg-[#efeae2] p-4 font-mono text-sm">
                 <Bubble from="them" time="8:00 AM">
                   🔥 5-day streak{"\n\n"}
-                  1. &quot;thank you&quot; in Hebrew?{"\n"}
-                  2. New — guess the meaning:{"\n"}
+                  New word — guess what it means:{"\n"}
                   <Hebrew>שלום</Hebrew>
-                  shalom{"\n"}
-                  a) hello / peace&nbsp;&nbsp;b) bread&nbsp;&nbsp;c) water{"\n\n"}
-                  Reply with your answers (text or voice note).
+                  shalom
                 </Bubble>
                 <Bubble from="you" time="8:04 AM">
-                  toda, a
+                  hi?
                 </Bubble>
                 <Bubble from="them" time="8:04 AM">
-                  2/2 🎉{"\n\n"}
-                  1. ✓{"\n"}
-                  <Hebrew>תודה</Hebrew>
-                  toda{"\n\n"}
-                  2. ✓{"\n"}
+                  ✓ Nice guess!{"\n"}
                   <Hebrew>שלום</Hebrew>
                   shalom{"\n"}= hello / peace{"\n"}
                   <Hebrew>שלום, מה שלומך היום?</Hebrew>
-                  Hello, how are you today?
+                  Shalom, ma shlomcha hayom?{"\n"}
+                  Hello, how are you today?{"\n\n"}
+                  The barista hands you your coffee.{"\n"}
+                  <Hebrew>___ רבה!</Hebrew>
+                  ___ raba!{"\n"}
+                  Reply with just the missing word or phrase.
+                </Bubble>
+                <Bubble from="you" time="8:05 AM">
+                  toda
+                </Bubble>
+                <Bubble from="them" time="8:05 AM">
+                  ✓ Correct!{"\n"}
+                  <Hebrew>תודה</Hebrew>
+                  toda{"\n\n"}
+                  And how do you say &quot;hello / peace&quot;?
+                </Bubble>
+                <Bubble from="you" time="8:05 AM">
+                  shalom
+                </Bubble>
+                <Bubble from="them" time="8:05 AM">
+                  ✓ Correct!{"\n"}
+                  <Hebrew>שלום</Hebrew>
+                  shalom{"\n\n"}
+                  That&apos;s it for today — 🔥 6-day streak!
                 </Bubble>
               </ol>
             </section>

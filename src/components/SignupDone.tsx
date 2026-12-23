@@ -70,7 +70,7 @@ export function SignupDone({ summary, returning }: { summary: PlacementSummary; 
     {
       icon: "☀️",
       title: "One quiz every morning",
-      body: `${morning}: a short numbered quiz — up to 4 words due for review, plus a couple of new words to guess from a/b/c choices.`,
+      body: `${morning}: a short chat, one question at a time — a few words due for review, plus a new word or two to guess and then recall.`,
     },
     {
       icon: "💬",
