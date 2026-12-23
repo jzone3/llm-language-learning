@@ -61,6 +61,7 @@ async function main() {
   const { prisma } = await import("../src/lib/db");
   const check = (ok: boolean, msg: string) => { console.log(`${ok ? "PASS" : "FAIL"} ${msg}`); if (!ok) process.exitCode = 1; };
 
+  BUNDLED_IMAGE_PATHS.clear(); // exercise the live draw path; the committed set is checked at the end
   await prisma.word.updateMany({ data: { imageUrl: null } });
   const money = (await prisma.word.findMany({ where: { translation: { startsWith: "money", mode: "insensitive" } } })).filter((w) => meaningGloss(w.translation) === "money");
   console.log(`"money" words: ${money.map((w) => `${w.language}:${w.translation}`).join(", ")}`);
