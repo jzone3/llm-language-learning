@@ -149,7 +149,7 @@ export type ImageReview = { ok: boolean; fix: string | null; dropNod: boolean };
 
 const REVIEW_QUESTIONS: Record<ReviewFocus, string> = {
   simplify:
-    "Our house style is a glanceable gray pencil sketch: gray graphite linework only, one loose watercolor wash as the only color, pure white background, one main subject, no background scenery, no anime look, no text. Does this picture break that style: color outside the one wash, a filled-in background or scenery, clutter that crowds the subject, an anime look, or text? Do not flag props, expressions or details that add character or carry a reference; keep the picture as rich as it is and only flag real style breaks.",
+    "Our house style is a glanceable gray pencil sketch: gray graphite linework only, one loose watercolor wash as the only color, pure white background, one main subject, no background scenery, no anime look, no text. The one loose watercolor wash behind the subject is required, whatever its color: never flag it or ask to remove it. Does this picture break that style: a second color besides that wash, a filled-in background or scenery, clutter that crowds the subject, an anime look, or text? Do not flag props, expressions or details that add character or carry a reference; keep the picture as rich as it is and only flag real style breaks.",
   meaning:
     "Ignoring any pop-culture reference, is it obvious at a glance that it shows that meaning and not some other word? Is anything distracting enough to make a learner guess a different word? A recognizable person, costume or prop that is the nod is not a problem just because a learner might not get the reference.",
 };
@@ -174,9 +174,9 @@ export async function reviewWordImage(
                 `A language learner sees this picture next to a new vocabulary item meaning "${word.translation}".`,
                 REVIEW_QUESTIONS[focus],
                 nod
-                  ? `It hides a deliberate nod to ${nod}. Keep it: never suggest removing, shrinking or replacing it unless the nod itself makes the picture read as a different word (a house lifted by balloons reads as floating, not house); only then set dropNod to true.`
+                  ? `It hides a deliberate nod to ${nod}. Keep it and the setting that makes it recognizable: never suggest removing, shrinking or replacing any part of it unless the nod itself makes the picture read as a different word (a house lifted by balloons reads as floating, not house); only then set dropNod to true.`
                   : "",
-                "A fix must never add text, letters, numbers, labels or symbols like X marks or arrows.",
+                "A fix may only change or remove the one thing that is broken: it must never add anything new (no extra objects, people, animals, props or scenery), never remove the main subject or a detail that shows the meaning, and never add text, letters, numbers, labels or symbols like X marks or arrows. If the only fix you can think of would add something, set ok to true.",
                 'Reply with only a JSON object: {"ok": true|false, "fix": "<one short edit instruction that fixes the problem, or null>", "dropNod": true|false}',
               ].join(" "),
             },
@@ -198,18 +198,18 @@ export async function reviewWordImage(
  * One review-then-fix pass: the image is only edited when the review finds a problem,
  * so a picture that already works is kept exactly as drawn. A failed edit keeps the previous image.
  */
-async function reviewPass(image: Image, word: Pick<Word, "translation">, scene: ImageScene, focus: ReviewFocus) {
+export async function reviewPass(image: Image, word: Pick<Word, "translation">, scene: ImageScene, focus: ReviewFocus) {
   const review = await reviewWordImage(image, word, focus, scene.nod);
   if (review.ok) return { image, review };
   const fix =
     review.fix ??
     (focus === "simplify"
-      ? "Remove every detail that does not help show the meaning and turn any colored linework or fills into gray graphite."
-      : `Make it obvious at a glance that this shows "${word.translation}" and remove anything distracting.`);
+      ? "Turn any colored linework or fills outside the wash into gray graphite and clear any filled-in background."
+      : `Remove whatever distracts from "${word.translation}".`);
   const ownerNod = Boolean(IMAGE_HINTS[primaryGloss(word.translation)]);
   const keepNod = scene.nod && (ownerNod || !review.dropNod) ? ` Keep the ${scene.nod} nod as it is.` : "";
   try {
-    const edited = await drawImage(`Edit this illustration of "${word.translation}": ${fix}${keepNod} Keep everything else exactly as it is. ${styleRules(scene.wash)}`, image);
+    const edited = await drawImage(`Edit this illustration of "${word.translation}": ${fix}${keepNod} Do not add anything new. Keep everything else exactly as it is. ${styleRules(scene.wash)}`, image);
     return { image: edited, review };
   } catch (err) {
     console.warn(`word image ${focus} fix failed for "${word.translation}", keeping the previous image`, err);
