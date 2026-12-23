@@ -444,9 +444,9 @@ async function main() {
     return outbound.filter((o) => o.to === `+${from}` && o.at >= since);
   }
 
-  /** The feedback opens with ✓ for a right answer or guess. */
+  /** The feedback opens with ✅ for a right answer or guess. */
   function parseFeedback(reply: string): Expect {
-    return reply.startsWith("✓");
+    return reply.startsWith("✅");
   }
 
   const cases = ONLY ? CASES.filter((c) => c.name === ONLY) : CASES;

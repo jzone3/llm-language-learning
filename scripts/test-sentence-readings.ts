@@ -84,9 +84,9 @@ test("sentence readings in learner messages", async (t) => {
       assert.ok(quiz?.quizItems);
       const reveal = await handleReply(user, "water");
       assert.equal(reveal.text, [
-        ...(word.transliteration ? ["✓ Nice guess!", word.term, word.transliteration] : [`✓ Nice guess! ${word.term}`]),
-        "= water", example.sentence, ...(example.reading ? [example.reading] : []), example.sentence_en,
-        "", 'And how do you say "water"?',
+        ...(word.transliteration ? ["✅ Nice guess!", word.term, word.transliteration] : [`✅ Nice guess! ${word.term}`]),
+        "= water", "", "💬 Example:", example.sentence, ...(example.reading ? [example.reading] : []), example.sentence_en,
+        "", '🗣️ And how do you say "water"?',
       ].join("\n"));
       await handleReply(user, word.term);
       gradingInputs.length = 0;
@@ -95,8 +95,8 @@ test("sentence readings in learner messages", async (t) => {
       const reviewQuiz = await sendLesson(user, { includeNewWords: false });
       assert.equal(reviewQuiz?.body, sent[1]);
       assert.equal(sent[1], [
-        scene, example.blank, ...(example.blankReading ? [example.blankReading] : []),
-        "Reply with just the missing word or phrase.",
+        `🔁 ${scene}`, "", example.blank, ...(example.blankReading ? [example.blankReading] : []),
+        "", "✍️ Reply with just the missing word or phrase.",
       ].join("\n"));
       await handleReply(user, word.term);
       assert.deepEqual(gradingInputs, [{

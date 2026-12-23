@@ -101,7 +101,7 @@ export default function Home() {
               <ol className="mt-6 flex flex-col gap-3 rounded-2xl border border-neutral-200 bg-[#efeae2] p-4 font-mono text-sm">
                 <Bubble from="them" time="8:00 AM">
                   🔥 5-day streak{"\n\n"}
-                  New word — guess what it means:{"\n"}
+                  🆕 New word — guess what it means:{"\n\n"}
                   <Hebrew>שלום</Hebrew>
                   shalom
                 </Bubble>
@@ -109,34 +109,35 @@ export default function Home() {
                   hi?
                 </Bubble>
                 <Bubble from="them" time="8:04 AM">
-                  ✓ Nice guess!{"\n"}
+                  ✅ Nice guess!{"\n"}
                   <Hebrew>שלום</Hebrew>
-                  shalom{"\n"}= hello / peace{"\n"}
+                  shalom{"\n"}= hello / peace{"\n\n"}
+                  💬 Example:{"\n"}
                   <Hebrew>שלום, מה שלומך היום?</Hebrew>
                   Shalom, ma shlomcha hayom?{"\n"}
                   Hello, how are you today?{"\n\n"}
-                  The barista hands you your coffee.{"\n"}
+                  🔁 The barista hands you your coffee.{"\n\n"}
                   <Hebrew>___ רבה!</Hebrew>
-                  ___ raba!{"\n"}
-                  Reply with just the missing word or phrase.
+                  ___ raba!{"\n\n"}
+                  ✍️ Reply with just the missing word or phrase.
                 </Bubble>
                 <Bubble from="you" time="8:05 AM">
                   toda
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
-                  ✓ Correct!{"\n"}
+                  ✅ Correct!{"\n"}
                   <Hebrew>תודה</Hebrew>
                   toda{"\n\n"}
-                  And how do you say &quot;hello / peace&quot;?
+                  🗣️ And how do you say &quot;hello / peace&quot;?
                 </Bubble>
                 <Bubble from="you" time="8:05 AM">
                   shalom
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
-                  ✓ Correct!{"\n"}
+                  ✅ Correct!{"\n"}
                   <Hebrew>שלום</Hebrew>
                   shalom{"\n\n"}
-                  That&apos;s it for today — 🔥 6-day streak!
+                  🎉 That&apos;s it for today — 🔥 6-day streak!
                 </Bubble>
               </ol>
             </section>
