@@ -53,6 +53,7 @@ test("German lessons take a free guess, recall the new word, and accept word-lev
 
   const { prisma } = await import("../src/lib/db");
   const { handleReply, sendLesson } = await import("../src/lib/engine");
+  const { generateSentence } = await import("../src/lib/llm");
   let userId: string | undefined;
   try {
     const words = await prisma.word.findMany({ where: { language: "de" }, orderBy: { rank: "asc" } });
@@ -74,12 +75,13 @@ test("German lessons take a free guess, recall the new word, and accept word-lev
     });
     userId = user.id;
     const lesson = await sendLesson(user, { includeNewWords: true });
-    assert.equal(lesson?.body, "🆕 New word — guess what it means:\n\nkeine Ahnung");
+    assert.equal(lesson?.body, "🆕 Guess the meaning:\nkeine Ahnung");
+    assert.deepEqual(await generateSentence("de", "keine Ahnung", "no idea"), { sentence: "Ich habe keine Ahnung.", sentence_en: "I have no idea." });
     const reveal = await handleReply(user, "no idea");
-    assert.match(reveal.text, /^✅ Nice guess! keine Ahnung\n= no idea\n\n💬 Example:\nIch habe keine Ahnung\.\nI have no idea\.\n\n🗣️ And how do you say "no idea"\?$/);
+    assert.match(reveal.text, /^✅ Yes — no idea\n\n🗣️ And how do you say "no idea"\?$/);
     assert.equal(await prisma.card.count({ where: { userId } }), 0);
     const recall = await handleReply(user, "keine Ahnung");
-    assert.match(recall.text, /^✅ Correct! keine Ahnung\n\n🎉 That's it for today/);
+    assert.match(recall.text, /^✅ Correct!\n\n👋 Done — see you tomorrow!$/);
     assert.match(prompts[0], /Kohle as cash, not coal.*article in the entry shows gender/);
 
     const card = await prisma.card.findUniqueOrThrow({ where: { userId_wordId: { userId, wordId: target.id } } });
@@ -88,7 +90,7 @@ test("German lessons take a free guess, recall the new word, and accept word-lev
     assert.match(review?.body ?? "", /Ich habe ___\./);
     assert.match(prompts[2], /cue one vocabulary item, not a grammar form.*blank the whole phrase/i);
     const reply = await handleReply(user, "keine Ahnung");
-    assert.match(reply.text, /✅ Correct! keine Ahnung/);
+    assert.match(reply.text, /^✅ Correct!/);
     assert.equal(sends, 2);
     assert.deepEqual(
       (await prisma.reviewLog.findMany({ where: { userId }, orderBy: { createdAt: "asc" } })).map(({ kind, rating, firstTry }) => ({ kind, rating, firstTry })),

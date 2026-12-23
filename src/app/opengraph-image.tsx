@@ -6,7 +6,7 @@ export const alt = `${SITE_NAME} — ${SITE_TAGLINE}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-const QUIZ_LINES = ["New word — guess what it means:"];
+const QUIZ_LINES = ["Guess the meaning:"];
 
 // Satori lays Hebrew out left-to-right, so feed it the glyphs in visual order.
 const SHALOM_VISUAL = Array.from("שלום").reverse().join("");

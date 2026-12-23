@@ -1,7 +1,7 @@
 import type { Card, Prisma, User, Word } from "@prisma/client";
 import { prisma } from "./db";
 import { review, Rating } from "./fsrs";
-import { generateSceneQuiz, generateSentence, gradeGuess, gradeSceneAnswer, optimizeCadence, pickNextWords } from "./llm";
+import { generateSceneQuiz, gradeGuess, gradeSceneAnswer, optimizeCadence, pickNextWords } from "./llm";
 import { sendDailyReminder, sendTemplate, sendWhatsApp, templateParamText } from "./whatsapp";
 import { LANGUAGE_NAMES, isRtl } from "./words";
 
@@ -104,25 +104,16 @@ export function nextStreak(streak: number, lastAnsweredAt: Date | null, timezone
 }
 
 /**
- * One question of the chat: an emoji-led label, then blank-line-separated blocks so it
- * skims on a phone. One field per line (RTL script never shares a line with Latin text).
+ * One question of the chat, kept to a glance: two or three short lines.
+ * One field per line (RTL script never shares a line with Latin text).
  */
 export function formatTurn(item: QuizItem, word?: Word | null): string[] {
   if (item.type === "review") {
     if (item.attempts === undefined) return [item.prompt];
-    const cut = item.prompt.lastIndexOf("\n");
-    const [scene, sentence] = cut < 0 ? [item.prompt, ""] : [item.prompt.slice(0, cut), item.prompt.slice(cut + 1)];
-    return [
-      `🔁 ${scene}`,
-      "",
-      ...(sentence ? [sentence] : []),
-      ...(item.reading ? [item.reading] : []),
-      "",
-      "✍️ Reply with just the missing word or phrase.",
-    ];
+    return [`🔁 ${item.prompt}`, ...(item.reading ? [item.reading] : [])];
   }
   if (item.type === "recall") return [`🗣️ ${item.prompt}`];
-  return ["🆕 New word — guess what it means:", "", ...(word ? termLines(word) : [item.prompt])];
+  return ["🆕 Guess the meaning:", ...(word ? termLines(word) : [item.prompt])];
 }
 
 /**
@@ -357,8 +348,9 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
   let block: string[];
   const revealedWords: Word[] = [];
   const writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
-  const answerLines = (mark: string, term: string, transliteration: string | null | undefined, answer: string) =>
-    rtl ? [mark, term, ...(transliteration ? [transliteration] : [])] : [`${mark} ${answer}`];
+  // A right answer needs no echo; a wrong one shows the word.
+  const answerLines = (correct: boolean, term: string, transliteration: string | null | undefined, answer: string) =>
+    correct ? ["✅ Correct!"] : rtl ? ["❌ It's:", term, ...(transliteration ? [transliteration] : [])] : [`❌ It's: ${answer}`];
 
   if (item.type === "review") {
     const card = await prisma.card.findUnique({ where: { id: item.cardId }, include: { word: true } });
@@ -379,7 +371,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
       });
       if (saved.count === 0) return NOTHING;
       const hint = result.hint?.trim() || "Think about what the sentence is asking for.";
-      return { text: `🤔 Not quite — hint: ${hint}\n\n✍️ Give the missing word or phrase one more try!`, revealedWords: [] };
+      return { text: `🤔 Not quite — hint: ${hint}`, revealedWords: [] };
     }
     const firstTry = item.attempts !== 1;
     const rating = !result.correct ? Rating.Again : firstTry ? Rating.Good : Rating.Hard;
@@ -388,8 +380,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
       writes.push((tx) => tx.card.update({ where: { id: card.id }, data: next }));
       writes.push((tx) => tx.reviewLog.create({ data: reviewLogData(card, "review", rating, firstTry, next.due, now) }));
     }
-    const mark = `${result.correct ? "✅" : "❌"} ${result.feedback.trim() || (result.correct ? "Correct!" : "Not quite.")}`;
-    block = answerLines(mark, card?.word.term ?? item.term ?? item.answer, card ? card.word.transliteration : item.transliteration, item.answer);
+    block = answerLines(result.correct, card?.word.term ?? item.term ?? item.answer, card ? card.word.transliteration : item.transliteration, item.answer);
   } else {
     const word = await prisma.word.findUnique({ where: { id: item.wordId } });
     if (!word) {
@@ -397,11 +388,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
     } else if (item.type === "new") {
       // The guess is an attempt, not evidence of memory: reveal the word and rate nothing.
       const correct = await gradeGuess({ language: user.language, term: word.term, translation: word.translation, userReply: text });
-      block = [
-        ...headLines(correct ? "✅ Nice guess!" : "💡 Good try — it's:", word, rtl),
-        `= ${word.translation}`,
-        ...(await exampleLines(user.language, word)),
-      ];
+      block = [correct ? `✅ Yes — ${word.translation}` : `💡 It means: ${word.translation}`];
       revealedWords.push(word);
     } else {
       const result = await gradeSceneAnswer({
@@ -424,8 +411,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
         const card = await tx.card.create({ data: { userId: user.id, wordId: word.id, ...next } });
         await tx.reviewLog.create({ data: reviewLogData({ ...blank, id: card.id }, "recall", rating, true, next.due, now) });
       });
-      const mark = `${result.correct ? "✅" : "❌"} ${result.feedback.trim() || (result.correct ? "Correct!" : "Not quite.")}`;
-      block = answerLines(mark, word.term, word.transliteration, item.answer);
+      block = answerLines(result.correct, word.term, word.transliteration, item.answer);
     }
   }
 
@@ -443,7 +429,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
   if (!finalized) return NOTHING;
 
   const nextLines = !nextItem
-    ? [newStreak >= 2 ? `🎉 That's it for today — 🔥 ${newStreak}-day streak!` : "🎉 That's it for today — see you tomorrow! 👋"]
+    ? [newStreak >= 2 ? `🔥 ${newStreak}-day streak — see you tomorrow!` : "👋 Done — see you tomorrow!"]
     : formatTurn(nextItem, nextItem.type === "new" ? await prisma.word.findUnique({ where: { id: nextItem.wordId } }) : null);
   return { text: `${block.join("\n")}\n\n${nextLines.join("\n")}`, revealedWords };
 }
@@ -481,22 +467,6 @@ export function parseQuizItems(raw: string): QuizItem[] {
 /** Term (and transliteration) on their own lines — never mixed with Latin text. */
 function termLines(word: Word): string[] {
   return word.transliteration ? [word.term, word.transliteration] : [word.term];
-}
-
-/** `✅ gracias` when the term is plain Latin script; otherwise mark, term and transliteration on separate lines. */
-function headLines(mark: string, word: Word, rtl: boolean): string[] {
-  return rtl || word.transliteration ? [mark, ...termLines(word)] : [`${mark} ${word.term}`];
-}
-
-/** Example sentence + English for the reveal, set off as its own block; omitted (not fatal) if generation fails. */
-async function exampleLines(language: string, word: Word): Promise<string[]> {
-  try {
-    const { sentence, sentence_en, reading } = await generateSentence(language, word.term, word.translation);
-    return ["", "💬 Example:", ...(reading ? [sentence, reading, sentence_en] : [sentence, sentence_en])];
-  } catch (err) {
-    console.error("generateSentence failed", { language, term: word.term, err });
-    return [];
-  }
 }
 
 function blankCard(userId: string, wordId: string, now: Date): Card {

@@ -6,7 +6,7 @@ const FEATURES = [
   { icon: "🎙️", text: "Answer by text or voice note. Grading is lenient about typos, accents, and transliteration." },
   {
     icon: "🧠",
-    text: "The feedback does the teaching: after every answer you get the word, how to say it, and an example sentence.",
+    text: "Every reply is a line or two: the answer, then the next question. Glance, answer in a word, get on with your day.",
   },
   { icon: "🔁", text: "Spaced repetition (FSRS) brings each word back right before you'd forget it." },
   {
@@ -95,13 +95,13 @@ export default function Home() {
                 What a day looks like
               </h2>
               <p className="mt-2 text-neutral-600">
-                A real exchange for a Hebrew learner on day 6. One question at a time: you answer, and
-                the reply teaches the word and asks the next one.
+                A real exchange for a Hebrew learner on day 6. One short question at a time: you answer in
+                a word, by text or voice note, and the reply gives the answer and the next one.
               </p>
               <ol className="mt-6 flex flex-col gap-3 rounded-2xl border border-neutral-200 bg-[#efeae2] p-4 font-mono text-sm">
                 <Bubble from="them" time="8:00 AM">
                   🔥 5-day streak{"\n\n"}
-                  🆕 New word — guess what it means:{"\n\n"}
+                  🆕 Guess the meaning:{"\n"}
                   <Hebrew>שלום</Hebrew>
                   shalom
                 </Bubble>
@@ -109,35 +109,24 @@ export default function Home() {
                   hi?
                 </Bubble>
                 <Bubble from="them" time="8:04 AM">
-                  ✅ Nice guess!{"\n"}
-                  <Hebrew>שלום</Hebrew>
-                  shalom{"\n"}= hello / peace{"\n\n"}
-                  💬 Example:{"\n"}
-                  <Hebrew>שלום, מה שלומך היום?</Hebrew>
-                  Shalom, ma shlomcha hayom?{"\n"}
-                  Hello, how are you today?{"\n\n"}
-                  🔁 The barista hands you your coffee.{"\n\n"}
+                  ✅ Yes — hello / peace{"\n\n"}
+                  🔁 The barista hands you your coffee.{"\n"}
                   <Hebrew>___ רבה!</Hebrew>
-                  ___ raba!{"\n\n"}
-                  ✍️ Reply with just the missing word or phrase.
+                  ___ raba!
                 </Bubble>
                 <Bubble from="you" time="8:05 AM">
                   toda
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
-                  ✅ Correct!{"\n"}
-                  <Hebrew>תודה</Hebrew>
-                  toda{"\n\n"}
+                  ✅ Correct!{"\n\n"}
                   🗣️ And how do you say &quot;hello / peace&quot;?
                 </Bubble>
                 <Bubble from="you" time="8:05 AM">
                   shalom
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
-                  ✅ Correct!{"\n"}
-                  <Hebrew>שלום</Hebrew>
-                  shalom{"\n\n"}
-                  🎉 That&apos;s it for today — 🔥 6-day streak!
+                  ✅ Correct!{"\n\n"}
+                  🔥 6-day streak — see you tomorrow!
                 </Bubble>
               </ol>
             </section>

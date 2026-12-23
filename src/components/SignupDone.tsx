@@ -75,7 +75,7 @@ export function SignupDone({ summary, returning }: { summary: PlacementSummary; 
     {
       icon: "💬",
       title: "Reply by text or voice note",
-      body: "Graded instantly and leniently — typos, missing accents, transliterations, and close synonyms all count. The feedback is the study material: each word with its transliteration and an example sentence.",
+      body: "Graded instantly and leniently — typos, missing accents, transliterations, and close synonyms all count. Each reply is a line or two: the answer, then the next question.",
     },
     {
       icon: "🔁",
