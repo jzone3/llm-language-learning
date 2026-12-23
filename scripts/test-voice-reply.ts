@@ -13,7 +13,7 @@
  *              (whisper-1 forced language / auto / auto + quiz prompt, gpt-4o-mini-transcribe
  *              with and without the prompt) and print a table
  *   --keep     leave the seeded test users/messages in the database
- *   --only     run a single case by name
+ *   --only     run a single case by name ("full-lesson" for the whole-lesson scenario)
  *   --url      POST to a running server instead of calling the route in-process
  *              (start it with WHATSAPP_GRAPH_BASE=http://127.0.0.1:4010)
  *
@@ -450,7 +450,7 @@ async function main() {
   }
 
   const cases = ONLY ? CASES.filter((c) => c.name === ONLY) : CASES;
-  if (cases.length === 0) throw new Error(`no case named ${ONLY}`);
+  if (cases.length === 0 && ONLY !== "full-lesson") throw new Error(`no case named ${ONLY}`);
 
   // -- Whisper configuration comparison ---------------------------------------
   if (COMPARE) {
@@ -581,6 +581,95 @@ async function main() {
           `status=${retryStatus} cardsUnchanged=${unchanged} extraReplies=${retryReplies.length} inboundRows=${inboundCount}`,
         ],
       });
+    }
+  }
+
+  // -- A whole lesson by voice ----------------------------------------------------
+  // A real lesson from sendLesson (one due review + one new word → guess, review, recall),
+  // every turn answered with a voice note: each reply must carry the next question.
+  if (!ONLY || ONLY === "full-lesson") {
+    const { sendLesson, parseQuizItems } = await import("../src/lib/engine");
+    const { user, from } = await seedUser("he");
+    await prisma.user.update({ where: { id: user.id }, data: { wantsImages: false } });
+    const due = await prisma.word.findFirstOrThrow({ where: { language: "he", term: "תודה" } });
+    const past = new Date(Date.now() - 2 * 24 * 3600_000);
+    const dueCard = await prisma.card.create({
+      data: { userId: user.id, wordId: due.id, state: 2, reps: 2, stability: 2, difficulty: 5, due: past, lastReview: past },
+    });
+    const quiz = await sendLesson(user, { includeNewWords: true });
+    if (!quiz?.quizItems) throw new Error("sendLesson sent nothing");
+    const planned = parseQuizItems(quiz.quizItems);
+    const guess = planned.find((item) => item.type === "new");
+    if (!guess || guess.type !== "new") throw new Error("lesson has no new word");
+    const newWord = await prisma.word.findUniqueOrThrow({ where: { id: guess.wordId } });
+    const kinds = planned.map((item) => item.type).join(",");
+
+    const turns: { name: string; speech: Speech; reply: RegExp; next: RegExp; answered: boolean }[] = [
+      {
+        name: "lesson-1-guess",
+        speech: { kind: "tts", text: "Hmm, I don't know this one.", voice: "nova" },
+        reply: /^Good try — it's:/,
+        next: /Reply with just the missing word or phrase\.$/,
+        answered: false,
+      },
+      {
+        name: "lesson-2-review-wrong",
+        speech: { kind: "tts", text: "I think it's boker tov.", voice: "nova" },
+        reply: /^Not quite — hint:/,
+        next: /one more try!$/,
+        answered: false,
+      },
+      {
+        name: "lesson-3-review-retry",
+        speech: { kind: "tts", text: "תודה, תודה.", voice: "onyx" },
+        reply: /^✓/,
+        next: /And how do you say ".+"\?$/,
+        answered: false,
+      },
+      {
+        name: "lesson-4-recall",
+        speech: { kind: "tts", text: `${newWord.term}, ${newWord.term}.`, voice: "onyx" },
+        reply: /^✓/,
+        next: /That's it for today/,
+        answered: true,
+      },
+    ];
+    let aborted = false;
+    for (const turn of turns) {
+      const notes: string[] = [];
+      if (turn === turns[0]) notes.push(`lesson: ${kinds}; first question: ${JSON.stringify(quiz.body)}`);
+      if (aborted) {
+        results.push({ name: turn.name, seconds: 0, transcript: null, reply: null, graded: null, expected: null, pass: false, notes: ["skipped: an earlier turn failed"] });
+        continue;
+      }
+      const bytes = await makeAudio(turn.speech);
+      const mediaId = `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+      media.set(mediaId, { bytes, mime: OPUS_MIME });
+      const t0 = Date.now();
+      const status = await post(metaPayload(from, { id: `wamid.${crypto.randomUUID()}`, type: "audio", audio: { id: mediaId, mime_type: OPUS_MIME, sha256: "x", voice: true } }));
+      const inbound = await prisma.message.findFirst({ where: { userId: user.id, direction: "in" }, orderBy: { createdAt: "desc" } });
+      const replies = repliesTo(from, t0);
+      const reply = replies.at(-1)?.body ?? null;
+      const after = await prisma.message.findUniqueOrThrow({ where: { id: quiz.id } });
+      let pass = status === 200 && replies.length === 1 && reply !== null && turn.reply.test(reply) && turn.next.test(reply) && after.answered === turn.answered;
+      if (status !== 200) notes.push(`webhook returned ${status}`);
+      if (replies.length !== 1) notes.push(`${replies.length} replies sent (expected 1)`);
+      if (reply !== null && !turn.reply.test(reply)) notes.push(`feedback does not match ${turn.reply}`);
+      if (reply !== null && !turn.next.test(reply)) notes.push(`next question does not match ${turn.next}`);
+      if (after.answered !== turn.answered) notes.push(`lesson answered=${after.answered} (expected ${turn.answered})`);
+      if (turn === turns.at(-1) && pass) {
+        const logs = await prisma.reviewLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
+        const got = logs.map((l) => `${l.kind}:${l.rating}${l.firstTry ? "" : ":retry"}`).join(",");
+        const reviewed = await prisma.card.findUniqueOrThrow({ where: { id: dueCard.id } });
+        const learned = await prisma.card.findUnique({ where: { userId_wordId: { userId: user.id, wordId: newWord.id } } });
+        const streak = (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).streak;
+        notes.push(`review log: ${got}; review reps=${reviewed.reps}; new-word card=${Boolean(learned)}; streak=${streak}`);
+        // Hard (2) for a review that needed the hint, Good (3) for the recall.
+        if (got !== "review:2:retry,recall:3" || reviewed.reps !== 3 || !learned || streak !== 1) pass = false;
+      }
+      if (!pass) aborted = true;
+      results.push({ name: turn.name, seconds: durationSeconds(bytes), transcript: inbound?.body ?? null, reply, graded: reply ? reply.startsWith("✓") : null, expected: null, pass, notes });
+      console.log(`${pass ? "PASS" : "FAIL"} ${turn.name} → ${JSON.stringify(inbound?.body ?? null)}`);
     }
   }
 
