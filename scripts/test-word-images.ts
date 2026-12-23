@@ -57,19 +57,21 @@ async function main() {
   process.env.OPENAI_API_KEY = "test";
   process.env.VERCEL_BLOB_API_URL = "http://localhost:4555";
   process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store_test";
-  const { getOrCreateWordImageUrl } = await import("../src/lib/images");
+  const { getOrCreateWordImageUrl, meaningGloss, meaningImagePath, BUNDLED_IMAGE_PATHS } = await import("../src/lib/images");
   const { prisma } = await import("../src/lib/db");
   const check = (ok: boolean, msg: string) => { console.log(`${ok ? "PASS" : "FAIL"} ${msg}`); if (!ok) process.exitCode = 1; };
 
+  BUNDLED_IMAGE_PATHS.clear(); // exercise the live draw path; the committed set is checked at the end
   await prisma.word.updateMany({ data: { imageUrl: null } });
-  const money = await prisma.word.findMany({ where: { translation: { equals: "money", mode: "insensitive" } } });
-  console.log(`"money" words: ${money.map((w) => w.language).join(",")}`);
+  const money = (await prisma.word.findMany({ where: { translation: { startsWith: "money", mode: "insensitive" } } })).filter((w) => meaningGloss(w.translation) === "money");
+  console.log(`"money" words: ${money.map((w) => `${w.language}:${w.translation}`).join(", ")}`);
+  check(money.some((w) => w.translation === "money (slang, lit. coal)"), "register notes don't split a meaning ('money (slang, lit. coal)' is money)");
   // one language has an old tldraw-style image cached
   await prisma.word.update({ where: { id: money[1].id }, data: { imageUrl: "https://blob.test/word-images/de/old.jpg" } });
 
   const url1 = await getOrCreateWordImageUrl(money[0]);
   check(calls.responses === 1 && calls.images === 1 && calls.blobs.length === 1, `first language generates once (responses=${calls.responses}, images=${calls.images}, blobs=${calls.blobs.length})`);
-  check(url1.includes("/word-images/sketch-v2/word-money-"), `blob keyed by meaning: ${url1}`);
+  check(url1.includes("/word-images/sketch-v2/money-"), `blob keyed by meaning: ${url1}`);
   check(calls.prompts[0].includes("pile of cash") && calls.prompts[0].includes("light green watercolor wash"), "prompt uses designed scene and wash");
   check(checks === 2 && calls.edits.length === 0, "both review passes run; a clean review keeps the draw untouched");
   const after = await prisma.word.findMany({ where: { id: { in: money.map((w) => w.id) } } });
@@ -87,7 +89,7 @@ async function main() {
   const sleep = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "to sleep" } });
   const url3 = await getOrCreateWordImageUrl(sleep);
   check(calls.images === 3 && !calls.prompts[2].includes("NOD_REFUSE") && calls.prompts[2].includes("pale sky-blue"), "refused nod retries with a plain scene");
-  check(url3.includes("/word-images/sketch-v2/word-to-sleep-"), `refusal path still stores image: ${url3}`);
+  check(url3.includes("/word-images/sketch-v2/to-sleep-"), `refusal path still stores image: ${url3}`);
 
   sceneMode = "fail";
   const coffee = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "coffee" } });
@@ -104,12 +106,18 @@ async function main() {
   check(calls.images === n + 1 && calls.edits.length === 2 && calls.edits.every((e) => e.startsWith('Edit this illustration of "house / home": remove the balloons')), "each review that finds a problem runs its fix edit");
   check(calls.edits.every((e) => e.includes("Keep the Breaking Bad nod as it is.")), "fix edits keep the nod unless the review says it changes the word");
   const fr = await prisma.word.findFirstOrThrow({ where: { language: "fr", translation: "house" } });
-  check(fr.imageUrl === houseUrl && houseUrl.includes("/word-house-"), "'house' (fr) shares the 'house / home' (es) image");
+  check(fr.imageUrl === houseUrl && houseUrl.includes("/sketch-v2/house-"), "'house' (fr) shares the 'house / home' (es) image");
 
   sceneMode = "nodtakeover";
   const water = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "water" } });
   await getOrCreateWordImageUrl(water);
   check(calls.edits.length === 4 && !calls.edits.at(-1)!.includes("Keep the Breaking Bad nod"), "a nod that changes the word may be removed");
+
+  const hello = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "hello" } });
+  BUNDLED_IMAGE_PATHS.add(meaningImagePath(hello));
+  const before2 = calls.images;
+  const helloUrl = await getOrCreateWordImageUrl(hello);
+  check(helloUrl.endsWith(`/${meaningImagePath(hello)}`) && helloUrl.startsWith("http") && calls.images === before2, `a meaning in the committed set uses it without drawing: ${helloUrl}`);
 
   await prisma.$disconnect();
   server.close();

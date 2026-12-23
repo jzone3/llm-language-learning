@@ -5,6 +5,8 @@ import type { User, Word } from "@prisma/client";
 import { prisma } from "./db";
 import { sendWhatsAppImage } from "./whatsapp";
 import { IMAGE_HINTS } from "./image-hints";
+import { siteUrl } from "./site";
+import BUNDLED_IMAGES from "./word-image-set.json";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -56,7 +58,7 @@ export async function designWordScene(word: Pick<Word, "translation" | "kind">):
       instructions: SCENE_SYSTEM,
       input: [
         `Meaning to illustrate (${word.kind}): "${word.translation}"`,
-        IMAGE_HINTS[primaryGloss(word.translation)] ? `Art direction from the owner, follow it: ${IMAGE_HINTS[primaryGloss(word.translation)]}` : "",
+        IMAGE_HINTS[meaningGloss(word.translation)] ? `Art direction from the owner, follow it: ${IMAGE_HINTS[meaningGloss(word.translation)]}` : "",
       ].join("\n"),
     });
     const json = res.output_text.match(/\{[\s\S]*\}/)?.[0];
@@ -206,7 +208,7 @@ export async function reviewPass(image: Image, word: Pick<Word, "translation">, 
     (focus === "simplify"
       ? "Turn any colored linework or fills outside the wash into gray graphite and clear any filled-in background."
       : `Remove whatever distracts from "${word.translation}".`);
-  const ownerNod = Boolean(IMAGE_HINTS[primaryGloss(word.translation)]);
+  const ownerNod = Boolean(IMAGE_HINTS[meaningGloss(word.translation)]);
   const keepNod = scene.nod && (ownerNod || !review.dropNod) ? ` Keep the ${scene.nod} nod as it is.` : "";
   try {
     const edited = await drawImage(`Edit this illustration of "${word.translation}": ${fix}${keepNod} Do not add anything new. Keep everything else exactly as it is. ${styleRules(scene.wash)}`, image);
@@ -226,6 +228,7 @@ export async function reviewPass(image: Image, word: Pick<Word, "translation">, 
 export async function generateWordImage(
   word: Pick<Word, "translation" | "kind">
 ): Promise<Image & { scene: ImageScene; reviews: ImageReview[]; draft: Image }> {
+  word = { ...word, translation: word.translation.replace(REGISTER_NOTE, "").trim() };
   let scene = await designWordScene(word);
   let image: Image;
   try {
@@ -249,45 +252,59 @@ export async function generateWordImage(
 }
 
 /** The first sense of a translation ("house / home" -> "house"), lowercased: the key a shared image is stored under. */
-function primaryGloss(translation: string): string {
-  return translation.split("/")[0].trim().toLowerCase();
+/** Register and literal notes that don't change what the picture should show, e.g. "money (slang, lit. coal)". */
+const REGISTER_NOTE = /\s*\([^)]*\b(?:slang|informal|formal|casual|polite|colloquial|vulgar|lit\.|masculine|feminine|regional)\b[^)]*\)/gi;
+
+/**
+ * The meaning a picture shows: the first sense of the English translation, without register notes,
+ * so "money", "money (slang)" and "money (slang, lit. coal)" share one picture in every language.
+ */
+export function meaningGloss(translation: string): string {
+  return translation.replace(REGISTER_NOTE, "").split("/")[0].trim().toLowerCase().replace(/!+$/, "").trim();
 }
 
-/** Words in every language that share a meaning (same kind and first sense) share one illustration. */
-function sameMeaning(word: Pick<Word, "translation" | "kind">) {
-  const gloss = primaryGloss(word.translation);
-  return {
-    kind: word.kind,
-    OR: [gloss, `${gloss}/`, `${gloss} /`].map((prefix, i) => ({
-      translation: i === 0 ? { equals: prefix, mode: "insensitive" as const } : { startsWith: prefix, mode: "insensitive" as const },
-    })),
-  };
+/** Ids of the words in every language that share this word's meaning (and so its picture). */
+async function sameMeaningIds(word: Pick<Word, "translation">): Promise<string[]> {
+  const gloss = meaningGloss(word.translation);
+  const all = await prisma.word.findMany({ select: { id: true, translation: true } });
+  return all.filter((w) => meaningGloss(w.translation) === gloss).map((w) => w.id);
 }
 
 function isCurrentStyle(url: string | null | undefined): url is string {
   return Boolean(url?.includes(`/word-images/${IMAGE_STYLE}/`));
 }
 
-function meaningBlobPath(word: Pick<Word, "translation" | "kind">, ext: string): string {
-  const key = `${word.kind}:${primaryGloss(word.translation)}`;
-  const slug = key.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+/** Where a meaning's picture lives, both in the bundled set under `public/` and in Blob. */
+export function meaningImagePath(word: Pick<Word, "translation">, ext = "jpg"): string {
+  const key = meaningGloss(word.translation);
+  const slug = key.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "meaning";
   const hash = createHash("sha256").update(key).digest("hex").slice(0, 10);
   return `word-images/${IMAGE_STYLE}/${slug}-${hash}.${ext}`;
 }
 
+/** Reviewed pictures committed under `public/` (see scripts/word-images-offline.ts bundle). */
+export const BUNDLED_IMAGE_PATHS = new Set<string>(BUNDLED_IMAGES);
+
+function bundledImageUrl(word: Pick<Word, "translation">): string | null {
+  const path = meaningImagePath(word);
+  return BUNDLED_IMAGE_PATHS.has(path) ? new URL(`/${path}`, siteUrl()).toString() : null;
+}
+
 /**
  * Return the cached public URL for a word's illustration, generating and uploading it to
- * Vercel Blob on first use. One image per meaning (first sense of the English translation + kind), shared by
+ * Vercel Blob on first use. One image per meaning (`meaningGloss`), shared by
  * every language and user.
  */
 export async function getOrCreateWordImageUrl(word: Word): Promise<string> {
+  const bundled = bundledImageUrl(word);
+  if (bundled) return bundled;
   if (isCurrentStyle(word.imageUrl)) return word.imageUrl;
 
   const fresh = await prisma.word.findUnique({ where: { id: word.id }, select: { imageUrl: true } });
   if (isCurrentStyle(fresh?.imageUrl)) return fresh.imageUrl;
 
   const shared = await prisma.word.findFirst({
-    where: { ...sameMeaning(word), imageUrl: { contains: `/word-images/${IMAGE_STYLE}/` } },
+    where: { id: { in: await sameMeaningIds(word) }, imageUrl: { contains: `/word-images/${IMAGE_STYLE}/` } },
     select: { imageUrl: true },
   });
   if (isCurrentStyle(shared?.imageUrl)) {
@@ -301,13 +318,13 @@ export async function getOrCreateWordImageUrl(word: Word): Promise<string> {
 /** Upload an illustration for a meaning and point every language's word with that meaning at it. */
 export async function storeWordImage(word: Pick<Word, "translation" | "kind">, { data, contentType }: Image): Promise<string> {
   const ext = contentType === "image/png" ? "png" : "jpg";
-  const blob = await put(meaningBlobPath(word, ext), data, {
+  const blob = await put(meaningImagePath(word, ext), data, {
     access: "public",
     contentType,
     addRandomSuffix: false,
     allowOverwrite: true,
   });
-  await prisma.word.updateMany({ where: sameMeaning(word), data: { imageUrl: blob.url } });
+  await prisma.word.updateMany({ where: { id: { in: await sameMeaningIds(word) } }, data: { imageUrl: blob.url } });
   return blob.url;
 }
 
