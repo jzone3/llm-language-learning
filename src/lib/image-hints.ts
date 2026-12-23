@@ -4,5 +4,6 @@
  */
 export const IMAGE_HINTS: Record<string, string> = {
   please: "Keep it plain: no pop-culture reference.",
+  "how are you?": "Keep it plain: no pop-culture reference.",
   work: "A worker on a construction site (hard hat, tools), not an office.",
 };
