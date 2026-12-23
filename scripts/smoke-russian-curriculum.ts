@@ -48,7 +48,7 @@ async function main() {
       return Response.json({ choices: [{ message: { content: JSON.stringify(example) } }] });
     };
     try {
-      const { generateSceneQuiz, generateSentence, gradeAnswers, gradeSceneAnswer } = await import("../src/lib/llm");
+      const { generateSceneQuiz, generateSentence, gradeGuess, gradeSceneAnswer } = await import("../src/lib/llm");
       await generateSentence("ru", "есть (о еде)", "to eat");
       await generateSentence("es", "comer", "to eat");
       assert.match(prompts[0], /sense labels.*idiomatic Russian.*inflecting naturally.*ё/);
@@ -65,22 +65,12 @@ async function main() {
       await gradeSceneAnswer({ ...target, scene: scene.scene, userReply: "есть", includeHint: false });
       assert.match(prompts[3], /vocabulary, not grammar.*е for ё.*natural synonyms/);
 
-      const { buildOptions } = await import("../src/lib/engine");
-      for (const word of words.slice(83, 85)) {
-        assert.equal(word.translation, "cool / great (informal)");
-        const { options, correctIndex } = buildOptions(word, words);
-        assert.equal(options[correctIndex], word.translation);
-        assert.equal(options.filter((option) => option.includes("cool") || option.includes("great")).length, 1);
-      }
       const idiom = words[82];
       assert.equal(idiom.term, "понятия не имею");
-      const { options, correctIndex } = buildOptions(idiom, words);
-      const graded = await gradeAnswers(language, [{
-        type: "new", wordId: idiom.id, prompt: idiom.term, answer: idiom.translation, options, correctIndex,
-      }], "no idea");
-      assert.match(prompts[4], /"no idea" is correct.*понятия не имею.*not as a skipped item/);
-      assert.equal(graded[0].correct, true, "The exact option overrides the model's incorrect flag.");
-      console.log("Russian review and options: bare vocabulary answers, synonym guidance, and 'no idea' covered (OpenAI stubbed).");
+      const guessed = await gradeGuess({ language, term: idiom.term, translation: idiom.translation, userReply: "no idea" });
+      assert.equal(guessed, true, "A guess that is the translation itself needs no model call.");
+      assert.equal(prompts.length, 4);
+      console.log("Russian review and guesses: bare vocabulary answers, synonym guidance, and 'no idea' covered (OpenAI stubbed).");
     } finally {
       globalThis.fetch = originalFetch;
     }

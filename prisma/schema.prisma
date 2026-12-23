@@ -36,6 +36,7 @@ model User {
   createdAt       DateTime  @default(now())
   cards           Card[]
   messages        Message[]
+  reviewLogs      ReviewLog[]
 }
 
 model Word {
@@ -68,8 +69,31 @@ model Card {
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id])
   word       Word      @relation(fields: [wordId], references: [id])
+  reviewLogs ReviewLog[]
 
   @@unique([userId, wordId])
+}
+
+/// One row per graded review; Card keeps only the latest state, this keeps the history.
+model ReviewLog {
+  id               String   @id @default(cuid())
+  userId           String
+  cardId           String
+  wordId           String
+  kind             String // "review" (fill in the blank) | "recall" (first recall of a new word)
+  rating           Int // FSRS rating: 1=again 2=hard 3=good
+  firstTry         Boolean // false when answered after a hint
+  stateBefore      Int
+  stabilityBefore  Float
+  difficultyBefore Float
+  elapsedDays      Float // since the previous review; 0 for the first
+  scheduledDays    Float // interval this review produced
+  createdAt        DateTime @default(now())
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card             Card     @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([cardId])
 }
 
 model Message {
@@ -78,8 +102,8 @@ model Message {
   direction String // "out" | "in"
   kind      String // "quiz" | "new_words" | "reply" | "verify" | "other"
   body      String
-  // For quiz messages: JSON array of QuizItem (src/lib/engine.ts) —
-  // { type: "review", cardId, prompt, answer } | { type: "new", wordId, prompt, answer, options, correctIndex }
+  // For quiz messages: JSON array of QuizItem (src/lib/engine.ts), one per turn of the
+  // lesson chat; each gets `done: true` once answered and the message is `answered` when all are.
   quizItems String?
   mediaUrl  String? // for image messages: the public URL that was sent
   answered  Boolean  @default(false)

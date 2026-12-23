@@ -36,7 +36,7 @@ test("sentence readings in learner messages", async (t) => {
   let respond: (input: string, init: RequestInit) => Response;
   t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => respond(input, init));
   const { prisma } = await import("../src/lib/db");
-  const { sendLesson, handleReply, parseQuizItems } = await import("../src/lib/engine");
+  const { sendLesson, handleReply } = await import("../src/lib/engine");
   const { generateSceneQuiz } = await import("../src/lib/llm");
   t.after(() => prisma.$disconnect());
 
@@ -69,9 +69,7 @@ test("sentence readings in learner messages", async (t) => {
           result = { sentence: example.sentence, sentence_en: example.sentence_en, reading: example.reading };
         } else {
           const prompt = JSON.parse(user);
-          if ("learner_reply" in prompt) {
-            result = { results: [{ answer: prompt.learner_reply, correct: true, feedback: "✓" }] };
-          } else if ("userReply" in prompt) {
+          if ("userReply" in prompt) {
             gradingInputs.push(prompt);
             result = { correct: true, feedback: "Correct!" };
           } else {
@@ -84,21 +82,21 @@ test("sentence readings in learner messages", async (t) => {
 
       const quiz = await sendLesson(user, { includeNewWords: true });
       assert.ok(quiz?.quizItems);
-      const [item] = parseQuizItems(quiz.quizItems);
-      assert.ok(item.type === "new");
-      const reveal = await handleReply(user, "abc"[item.correctIndex]);
+      const reveal = await handleReply(user, "water");
       assert.equal(reveal.text, [
-        "1/1 🎉", "",
-        ...(word.transliteration ? ["1. ✓", word.term, word.transliteration] : [`1. ✓ ${word.term}`]),
+        ...(word.transliteration ? ["✓ Nice guess!", word.term, word.transliteration] : [`✓ Nice guess! ${word.term}`]),
         "= water", example.sentence, ...(example.reading ? [example.reading] : []), example.sentence_en,
+        "", 'And how do you say "water"?',
       ].join("\n"));
+      await handleReply(user, word.term);
+      gradingInputs.length = 0;
 
       await prisma.card.updateMany({ where: { userId: user.id }, data: { due: new Date(0) } });
       const reviewQuiz = await sendLesson(user, { includeNewWords: false });
       assert.equal(reviewQuiz?.body, sent[1]);
       assert.equal(sent[1], [
         scene, example.blank, ...(example.blankReading ? [example.blankReading] : []),
-        "Reply with just the missing word or phrase.", "", "Reply with your answers (text or voice note).",
+        "Reply with just the missing word or phrase.",
       ].join("\n"));
       await handleReply(user, word.term);
       assert.deepEqual(gradingInputs, [{

@@ -1,0 +1,149 @@
+// Lesson chat: turn budget by streak, due reviews first, guess → recall for new words,
+// review log, forgiving streak. OpenAI and WhatsApp are stubbed; needs a local seeded database.
+// Run: npx tsx --env-file=.env --test scripts/test-lesson-turns.ts
+import assert from "node:assert/strict";
+import { randomInt } from "node:crypto";
+import { test } from "node:test";
+
+const DAY = 24 * 3600_000;
+
+// Set before anything imports the OpenAI client, which reads these (and fetch) when it is created.
+process.env.OPENAI_API_KEY = "stub";
+process.env.OPENAI_BASE_URL = "https://openai.test/v1";
+process.env.WHATSAPP_GRAPH_BASE = "https://whatsapp.test";
+process.env.WHATSAPP_ACCESS_TOKEN = "stub";
+process.env.WHATSAPP_PHONE_NUMBER_ID = "123";
+delete process.env.WHATSAPP_QUIZ_TEMPLATE;
+
+// The stub grader marks a reply correct when it is exactly the target term.
+globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const request = new Request(input, init);
+  if (new URL(request.url).hostname === "whatsapp.test") return Response.json({ messages: [{ id: `wamid.turns.${randomInt(1e9)}` }] });
+  const { messages } = await request.json();
+  const user: string = messages[1].content;
+  let output: object;
+  if (user.startsWith("Word:")) output = { sentence: "Una frase.", sentence_en: "A sentence." };
+  else {
+    const payload = JSON.parse(user);
+    if ("includeHint" in payload) {
+      const correct = payload.userReply === payload.term;
+      output = { correct, feedback: correct ? "Correct!" : "Not quite.", hint: "starts with the same letter" };
+    } else if ("userReply" in payload) output = { correct: false };
+    else output = { scene: `Scene for ${payload.term}.`, sentence: "Digo ___." };
+  }
+  return Response.json({ choices: [{ message: { content: JSON.stringify(output) } }] });
+};
+
+test("turns: two by default, one more per five days of streak, at most four", async () => {
+  const { lessonTurns } = await import("../src/lib/engine");
+  assert.deepEqual([0, 1, 4, 5, 9, 10, 14, 15, 60].map(lessonTurns), [2, 2, 2, 3, 3, 4, 4, 4, 4]);
+});
+
+test("streak survives one missed day, not two", async () => {
+  const { nextStreak } = await import("../src/lib/engine");
+  const now = new Date("2026-03-10T15:00:00Z");
+  const ago = (days: number) => new Date(now.getTime() - days * DAY);
+  assert.equal(nextStreak(0, null, "UTC", now), 1);
+  assert.equal(nextStreak(6, new Date("2026-03-10T01:00:00Z"), "UTC", now), 6, "second reply the same day");
+  assert.equal(nextStreak(6, ago(1), "UTC", now), 7, "yesterday");
+  assert.equal(nextStreak(6, ago(2), "UTC", now), 7, "one missed day is forgiven");
+  assert.equal(nextStreak(6, ago(3), "UTC", now), 1, "two missed days reset");
+});
+
+test("a lesson is a chat of one-word turns", async (t) => {
+  const database = new URL(process.env.DATABASE_URL ?? "");
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(database.hostname), "Use a local test database.");
+
+  const { prisma } = await import("../src/lib/db");
+  const { handleReply, parseQuizItems, sendLesson } = await import("../src/lib/engine");
+  t.after(() => prisma.$disconnect());
+  const words = await prisma.word.findMany({ where: { language: "es" }, orderBy: { rank: "asc" }, take: 8 });
+  const past = new Date(Date.now() - 2 * DAY);
+
+  async function learner(streak: number, dueCount: number) {
+    const user = await prisma.user.create({
+      data: {
+        phone: `+1555${randomInt(1_000_000, 10_000_000)}`, language: "es", verified: true, placementDone: true,
+        wantsImages: false, timezone: "UTC", streak, lastAnsweredAt: streak ? new Date(Date.now() - DAY) : null,
+      },
+    });
+    t.after(async () => {
+      await prisma.message.deleteMany({ where: { userId: user.id } });
+      await prisma.card.deleteMany({ where: { userId: user.id } });
+      await prisma.user.delete({ where: { id: user.id } });
+    });
+    for (let i = 0; i < dueCount; i++) {
+      await prisma.card.create({
+        data: { userId: user.id, wordId: words[i].id, state: 2, reps: 2, stability: 2, difficulty: 5, due: new Date(past.getTime() + i * 1000), lastReview: past },
+      });
+    }
+    return user;
+  }
+  const plan = async (streak: number, dueCount: number, includeNewWords = true) => {
+    const user = await learner(streak, dueCount);
+    const quiz = await sendLesson(user, { includeNewWords });
+    return { user, quiz, kinds: quiz?.quizItems ? parseQuizItems(quiz.quizItems).map((item) => item.type) : [] };
+  };
+
+  await t.test("due reviews come first and new words fill the rest", async () => {
+    assert.deepEqual((await plan(0, 0)).kinds, ["new", "new", "recall", "recall"]);
+    assert.deepEqual((await plan(0, 1)).kinds, ["new", "review", "recall"], "a lone new word is recalled after a review");
+    assert.deepEqual((await plan(0, 5)).kinds, ["review", "review"]);
+    assert.deepEqual((await plan(5, 5)).kinds, ["review", "review", "review"]);
+    assert.deepEqual((await plan(12, 2)).kinds, ["review", "review", "new", "new", "recall", "recall"]);
+    assert.deepEqual((await plan(12, 8)).kinds, ["review", "review", "review", "review"]);
+    assert.deepEqual((await plan(0, 1, false)).kinds, ["review"], "the afternoon message adds no new words");
+    assert.equal((await plan(0, 0, false)).quiz, null);
+  });
+
+  await t.test("each reply gets feedback plus the next question", async () => {
+    const { user, quiz } = await plan(0, 1);
+    const [newWord, dueWord] = [words[1], words[0]];
+    assert.equal(quiz?.body, `New word — guess what it means:\n${newWord.term}`);
+
+    // The guess is not rated: no card, no log, and the streak still counts the reply.
+    const reveal = await handleReply(user, "banana");
+    assert.equal(reveal.text, [
+      `Good try — it's: ${newWord.term}`, `= ${newWord.translation}`, "Una frase.", "A sentence.", "",
+      `Scene for ${dueWord.term}.`, "Digo ___.", "Reply with just the missing word or phrase.",
+    ].join("\n"));
+    assert.deepEqual(reveal.revealedWords.map(({ id }) => id), [newWord.id]);
+    assert.equal(await prisma.card.count({ where: { userId: user.id } }), 1);
+    assert.equal(await prisma.reviewLog.count({ where: { userId: user.id } }), 0);
+
+    // A wrong review gets a hint and a second try without moving on.
+    const hint = await handleReply(user, "nope");
+    assert.match(hint.text, /^Not quite — hint: starts with the same letter/);
+    const review = await handleReply(user, dueWord.term);
+    assert.equal(review.text, `✓ Correct! ${dueWord.term}\n\nAnd how do you say "${newWord.translation}"?`);
+    assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: quiz!.id } })).answered, false);
+
+    const recall = await handleReply(user, "nope");
+    assert.equal(recall.text, `✗ Not quite. ${newWord.term}\n\nThat's it for today — see you tomorrow! 👋`);
+    assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: quiz!.id } })).answered, true);
+
+    const logs = await prisma.reviewLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
+    assert.deepEqual(logs.map(({ kind, rating, firstTry, stateBefore }) => ({ kind, rating, firstTry, stateBefore })), [
+      { kind: "review", rating: 2, firstTry: false, stateBefore: 2 },
+      { kind: "recall", rating: 1, firstTry: true, stateBefore: 0 },
+    ]);
+    assert.ok(Math.abs(logs[0].elapsedDays - 2) < 0.01);
+    assert.equal(logs[0].stabilityBefore, 2);
+    // A new word's first review is the next day, whether or not the recall landed.
+    assert.ok(Math.abs(logs[1].scheduledDays - 1) < 0.01);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).streak, 1);
+    assert.match((await handleReply(user, "hola")).text, /No quiz pending/);
+  });
+
+  await t.test("a recalled new word comes back the next day", async () => {
+    const { user } = await plan(0, 0);
+    await handleReply(user, "x");
+    await handleReply(user, "x");
+    await handleReply(user, words[0].term);
+    const done = await handleReply(user, words[1].term);
+    assert.match(done.text, /^✓ Correct! .*\n\nThat's it for today/);
+    const logs = await prisma.reviewLog.findMany({ where: { userId: user.id } });
+    assert.deepEqual(logs.map(({ kind, rating }) => ({ kind, rating })), [{ kind: "recall", rating: 3 }, { kind: "recall", rating: 3 }]);
+    for (const log of logs) assert.ok(Math.abs(log.scheduledDays - 1) < 0.01, `scheduled ${log.scheduledDays}d`);
+  });
+});

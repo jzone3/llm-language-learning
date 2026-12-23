@@ -1,12 +1,14 @@
 import type { Card, Prisma, User, Word } from "@prisma/client";
 import { prisma } from "./db";
 import { review, Rating } from "./fsrs";
-import { generateSceneQuiz, generateSentence, gradeAnswers, gradeSceneAnswer, optimizeCadence, pickNextWords } from "./llm";
+import { generateSceneQuiz, generateSentence, gradeGuess, gradeSceneAnswer, optimizeCadence, pickNextWords } from "./llm";
 import { sendDailyReminder, sendTemplate, sendWhatsApp, templateParamText } from "./whatsapp";
-import { LANGUAGE_NAMES, hasOverlappingGermanMeaning, hasOverlappingMandarinMeaning, isRtl } from "./words";
+import { LANGUAGE_NAMES, isRtl } from "./words";
 
-/** Free-recall review of an existing card: English prompt → produce the target word. */
-export type ReviewQuizItem = {
+/** A lesson is a chat of one-word turns; `done` marks the ones already answered. */
+type Turn = { done?: boolean };
+/** Free-recall review of an existing card: English scene + blanked sentence → produce the target word. */
+export type ReviewQuizItem = Turn & {
   type: "review";
   cardId: string;
   prompt: string;
@@ -16,31 +18,41 @@ export type ReviewQuizItem = {
   translation?: string;
   transliteration?: string | null;
   attempts?: number;
-  firstReply?: string;
 };
 /**
  * Guess-first introduction of an unseen word: the target word is shown and the
- * learner picks its English meaning from `options`. No card exists until graded.
+ * learner guesses its English meaning in a word. The guess is never rated.
  */
-export type NewQuizItem = {
+export type NewQuizItem = Turn & {
   type: "new";
   wordId: string;
   prompt: string;
   answer: string;
-  options: string[];
-  correctIndex: number;
 };
-export type QuizItem = ReviewQuizItem | NewQuizItem;
+/**
+ * Recall of a word introduced earlier in the same chat: English meaning → produce
+ * the word. This is the word's first rated review and creates its card.
+ */
+export type RecallQuizItem = Turn & {
+  type: "recall";
+  wordId: string;
+  prompt: string;
+  answer: string;
+};
+export type QuizItem = ReviewQuizItem | NewQuizItem | RecallQuizItem;
 
-export const NEW_WORD_PAUSE_THRESHOLD = 4;
 export const SERVICE_WINDOW_MS = 23.5 * 3600_000;
-const OPTION_LETTERS = ["a", "b", "c"];
-const CLOSING_LINE = "Reply with your answers (text or voice note).";
+const DAY_MS = 24 * 3600_000;
 const STREAK_TO_UNLOCK_SECOND_MESSAGE = 4;
+const BASE_TURNS = 2;
+const MAX_TURNS = 4;
+const STREAK_DAYS_PER_EXTRA_TURN = 5;
+/** Local days a learner can miss in a row without losing the streak. */
+const STREAK_GRACE_DAYS = 1;
 
-/** Skip new words when the due review backlog exceeds the pause threshold. */
-export function shouldIncludeNewWords(includeNewWords: boolean, dueCount: number): boolean {
-  return includeNewWords && dueCount <= NEW_WORD_PAUSE_THRESHOLD;
+/** Words per lesson: two, plus one for every five days of streak, at most four. */
+export function lessonTurns(streak: number): number {
+  return Math.min(MAX_TURNS, BASE_TURNS + Math.floor(Math.max(0, streak) / STREAK_DAYS_PER_EXTRA_TURN));
 }
 
 /** True when the learner sent an inbound message recently enough for a free-form WhatsApp send. */
@@ -82,97 +94,23 @@ function startOfLocalDayUtc(timezone: string, date = new Date()): Date {
   return d;
 }
 
-/** Small deterministic PRNG (mulberry32) seeded from a string. */
-function seededRandom(seed: string) {
-  let h = 1779033703 ^ seed.length;
-  for (let i = 0; i < seed.length; i++) {
-    h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);
-    h = (h << 13) | (h >>> 19);
-  }
-  let a = h >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/** Streak after a graded reply: one per local day, and a single missed day doesn't break it. */
+export function nextStreak(streak: number, lastAnsweredAt: Date | null, timezone: string, now = new Date()): number {
+  if (!lastAnsweredAt) return 1;
+  const todayStart = startOfLocalDayUtc(timezone, now);
+  if (lastAnsweredAt >= todayStart) return streak;
+  const oldestKept = new Date(todayStart.getTime() - (1 + STREAK_GRACE_DAYS) * DAY_MS);
+  return lastAnsweredAt >= oldestKept ? streak + 1 : 1;
 }
 
-/**
- * Build the a/b/c meanings for a guess-first item: the real translation plus two
- * distractors from the same language (same `kind` when enough exist), chosen and
- * shuffled deterministically per word so re-sends show the same options.
- */
-export function buildOptions(word: Word, pool: Word[]): { options: string[]; correctIndex: number } {
-  const rand = seededRandom(word.id);
-  const meanings = new Set(splitMeanings(word.translation));
-  const overlapsMeaning = (a: string, b: string) =>
-    (word.language === "zh" && hasOverlappingMandarinMeaning(a, b)) ||
-    (word.language === "de" && hasOverlappingGermanMeaning(a, b));
-  const others = pool.filter((w) => w.id !== word.id && !overlapsMeaning(word.term, w.term) && !splitMeanings(w.translation).some((m) => meanings.has(m)));
-  const sameKind = others.filter((w) => w.kind === word.kind);
-  const candidates = [...(sameKind.length >= 2 ? sameKind : others)].sort((a, b) => a.rank - b.rank);
-
-  const distractors: string[] = [];
-  const distractorTerms: string[] = [];
-  while (distractors.length < 2 && candidates.length > 0) {
-    const [picked] = candidates.splice(Math.floor(rand() * candidates.length), 1);
-    const pickedMeanings = splitMeanings(picked.translation);
-    if (pickedMeanings.some((m) => meanings.has(m)) || distractorTerms.some((term) => overlapsMeaning(term, picked.term))) continue;
-    distractors.push(picked.translation);
-    distractorTerms.push(picked.term);
-    pickedMeanings.forEach((m) => meanings.add(m));
+/** One question of the chat, one field per line (RTL script never shares a line with Latin text). */
+export function formatTurn(item: QuizItem, word?: Word | null): string[] {
+  if (item.type === "review") {
+    if (item.attempts === undefined) return [item.prompt];
+    return [item.prompt, ...(item.reading ? [item.reading] : []), "Reply with just the missing word or phrase."];
   }
-
-  const options = [word.translation, ...distractors];
-  for (let i = options.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [options[i], options[j]] = [options[j], options[i]];
-  }
-  return { options, correctIndex: options.indexOf(word.translation) };
-}
-
-/** "hello / peace" → ["hello", "peace"], lowercased. */
-function splitMeanings(translation: string): string[] {
-  return translation.split(" / ").map((m) => m.trim().toLowerCase());
-}
-
-/** Render the outbound quiz body: optional streak, scene and/or numbered questions, closing line. */
-export function formatQuiz(
-  items: QuizItem[],
-  words: Map<string, Word>,
-  streak: number,
-  pausedDueCount?: number
-): string {
-  const lines: string[] = [];
-  if (streak >= 2) lines.push(`🔥 ${streak}-day streak`, "");
-  items.forEach((item, i) => {
-    if (item.type === "review") {
-      if (item.attempts === undefined) {
-        lines.push(`${i + 1}. ${item.prompt}`);
-      } else {
-        lines.push(item.prompt);
-        if (item.reading) lines.push(item.reading);
-        lines.push("Reply with just the missing word or phrase.");
-        if (items.length > 1) lines.push("To answer the optional choices below, include their numbers.", "");
-      }
-      return;
-    }
-    const word = words.get(item.wordId);
-    // One field per line: mixing RTL script with Latin text on a single line
-    // scrambles the visual order in WhatsApp.
-    lines.push(`${i + 1}. New — guess the meaning:`);
-    if (word) {
-      lines.push(word.term);
-      if (word.transliteration) lines.push(word.transliteration);
-    }
-    lines.push(item.options.map((o, j) => `${OPTION_LETTERS[j]}) ${o}`).join("  "));
-  });
-  if (pausedDueCount !== undefined) {
-    lines.push("", `(New words paused today to clear ${pausedDueCount} due reviews.)`);
-  }
-  lines.push("", CLOSING_LINE);
-  return lines.join("\n");
+  if (item.type === "recall") return [item.prompt];
+  return ["New word — guess what it means:", ...(word ? termLines(word) : [item.prompt])];
 }
 
 /**
@@ -201,25 +139,22 @@ async function sendQuiz(params: {
 }
 
 /**
- * Build and send the morning (or afternoon) quiz for a user. Quiz-only: due cards
- * use a single free-recall scene, unseen words are guess-first multiple choice. The
- * study material is the feedback the learner gets after replying.
+ * Build the lesson and send its first question; each reply then gets feedback plus
+ * the next question (see handleReply). Due cards come first as fill-in-the-blank
+ * scenes, unseen words fill the remaining turns as a free guess, and each new word
+ * is recalled once more before the chat ends.
  */
 export async function sendLesson(user: User, opts: { includeNewWords: boolean }) {
-  const now = new Date();
-  const dueWhere = { userId: user.id, state: { not: 0 }, due: { lte: now } };
-  const [dueCard, totalDueCount] = await Promise.all([
-    prisma.card.findFirst({
-      where: dueWhere,
-      orderBy: { due: "asc" },
-      include: { word: true },
-    }),
-    prisma.card.count({ where: dueWhere }),
-  ]);
+  const turns = lessonTurns(user.streak);
+  const dueCards = await prisma.card.findMany({
+    where: { userId: user.id, state: { not: 0 }, due: { lte: new Date() } },
+    orderBy: { due: "asc" },
+    take: turns,
+    include: { word: true },
+  });
 
-  const quizItems: QuizItem[] = [];
-  if (dueCard) {
-    const { term, translation, transliteration, kind } = dueCard.word;
+  const reviews: QuizItem[] = await Promise.all(dueCards.map(async (card): Promise<ReviewQuizItem> => {
+    const { term, translation, transliteration, kind } = card.word;
     const { scene, sentence, reading } = await generateSceneQuiz({
       language: user.language,
       term,
@@ -228,9 +163,9 @@ export async function sendLesson(user: User, opts: { includeNewWords: boolean })
       kind,
       level: user.level,
     });
-    quizItems.push({
+    return {
       type: "review",
-      cardId: dueCard.id,
+      cardId: card.id,
       prompt: `${scene}\n${sentence}`,
       reading,
       answer: transliteration ? `${term} (${transliteration})` : term,
@@ -238,56 +173,56 @@ export async function sendLesson(user: User, opts: { includeNewWords: boolean })
       translation,
       transliteration,
       attempts: 0,
-    });
-  }
+    };
+  }));
 
-  const includeNew = shouldIncludeNewWords(opts.includeNewWords, totalDueCount);
-  const newWords = includeNew ? await selectNewWords(user) : [];
-  if (newWords.length > 0) {
-    const pool = await prisma.word.findMany({ where: { language: user.language } });
-    for (const w of newWords) {
-      const { options, correctIndex } = buildOptions(w, pool);
-      quizItems.push({
-        type: "new",
-        wordId: w.id,
-        prompt: w.transliteration ? `Meaning of ${w.term} (${w.transliteration})?` : `Meaning of ${w.term}?`,
-        answer: w.translation,
-        options,
-        correctIndex,
-      });
-    }
-  }
+  const newCount = opts.includeNewWords ? Math.min(turns - reviews.length, user.newWordsPerDay) : 0;
+  const newWords = newCount > 0 ? await selectNewWords(user, newCount) : [];
+  const guesses = newWords.map((w): NewQuizItem => ({
+    type: "new",
+    wordId: w.id,
+    prompt: w.transliteration ? `Meaning of ${w.term} (${w.transliteration})?` : `Meaning of ${w.term}?`,
+    answer: w.translation,
+  }));
+  const recalls = newWords.map((w): RecallQuizItem => ({
+    type: "recall",
+    wordId: w.id,
+    prompt: `And how do you say "${w.translation}"?`,
+    answer: w.transliteration ? `${w.term} (${w.transliteration})` : w.term,
+  }));
+  // A lone new word would be recalled right after its reveal; put a review in between.
+  const spacer = guesses.length === 1 ? reviews.splice(-1) : [];
+  const quizItems = [...reviews, ...guesses, ...spacer, ...recalls];
 
   if (quizItems.length === 0) return null;
 
-  const pausedDueCount = opts.includeNewWords && !includeNew ? totalDueCount : undefined;
-  const body = formatQuiz(quizItems, new Map(newWords.map((w) => [w.id, w])), user.streak, pausedDueCount);
+  const [first] = quizItems;
+  const quizText = formatTurn(first, first.type === "new" ? newWords[0] : null).join("\n");
   const message = await sendQuiz({
     userId: user.id,
     to: user.phone,
-    body,
-    // The template's fixed text already says how to reply.
-    quizText: body.slice(0, body.lastIndexOf(`\n\n${CLOSING_LINE}`)),
+    body: user.streak >= 2 ? `🔥 ${user.streak}-day streak\n\n${quizText}` : quizText,
+    quizText,
     quizItems,
   });
 
-  // New words get no Card until the reply is graded (see handleReply), so an
-  // unanswered quiz doesn't consume words the learner never engaged with.
+  // New words get no Card until their recall is graded (see handleReply), so an
+  // unfinished chat doesn't consume words the learner never engaged with.
   return message;
 }
 
 /** Pick today's new items: prefer the weekly LLM-chosen queue, fall back to frequency order. */
-async function selectNewWords(user: User) {
+async function selectNewWords(user: User, count: number) {
   const seen = await prisma.card.findMany({ where: { userId: user.id }, select: { wordId: true } });
   const seenIds = new Set(seen.map((s) => s.wordId));
 
   const queue: string[] = user.wordQueue ? JSON.parse(user.wordQueue) : [];
   const queuedUnseen = queue.filter((id) => !seenIds.has(id));
   if (queuedUnseen.length > 0) {
-    const words = await prisma.word.findMany({ where: { id: { in: queuedUnseen.slice(0, user.newWordsPerDay) } } });
+    const words = await prisma.word.findMany({ where: { id: { in: queuedUnseen.slice(0, count) } } });
     // Preserve queue order.
     return queuedUnseen
-      .slice(0, user.newWordsPerDay)
+      .slice(0, count)
       .map((id) => words.find((w) => w.id === id))
       .filter((w): w is NonNullable<typeof w> => Boolean(w));
   }
@@ -295,7 +230,7 @@ async function selectNewWords(user: User) {
   return prisma.word.findMany({
     where: { language: user.language, id: { notIn: [...seenIds] } },
     orderBy: { rank: "asc" },
-    take: user.newWordsPerDay,
+    take: count,
   });
 }
 
@@ -340,23 +275,19 @@ export async function refreshWordQueue(user: User) {
 }
 
 export type ReplyResult = {
-  /** Feedback text to send back. */
+  /** Feedback (plus the next question, if any) to send back. */
   text: string;
   /** Words revealed for the first time in this reply (guess-first items); illustrate these after the text. */
   revealedWords: Word[];
 };
 
-type SceneGrade = {
-  correct: boolean;
-  feedback: string;
-  rating: Rating.Good | Rating.Hard | Rating.Again;
-  where: Prisma.MessageWhereInput;
-};
+const NOTHING: ReplyResult = { text: "", revealedWords: [] };
 
 /**
  * Handle an inbound reply (already persisted by the webhook): launch a reminded
- * lesson, or grade a pending quiz and update FSRS + streak.
- * Returns empty `text` when another delivery already claimed the item or when a
+ * lesson, or grade the current turn of the pending lesson, update FSRS + streak,
+ * and ask the next question.
+ * Returns empty `text` when another delivery already claimed the turn or when a
  * reminder reply directly sent today's lesson.
  */
 export async function handleReply(user: User, text: string): Promise<ReplyResult> {
@@ -378,46 +309,15 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
   }
 
   const items = pending.quizItems === null ? [] : parseQuizItems(pending.quizItems);
-  const [first] = items;
+  const index = items.findIndex((item) => !item.done);
   const where = { id: pending.id, answered: false, quizItems: pending.quizItems };
-  if (first?.type === "review" && first.attempts !== undefined) {
-    const card = await prisma.card.findUnique({ where: { id: first.cardId }, include: { word: true } });
-    const firstTry = first.attempts === 0;
-    const result = await gradeSceneAnswer({
-      language: user.language,
-      scene: first.prompt,
-      term: card?.word.term ?? first.term ?? first.answer,
-      translation: card?.word.translation ?? first.translation ?? "",
-      transliteration: card ? card.word.transliteration : first.transliteration,
-      userReply: text,
-      includeHint: firstTry,
-    });
-    if (!result.correct && firstTry) {
-      const saved = await prisma.message.updateMany({
-        where,
-        data: { quizItems: JSON.stringify([{ ...first, attempts: 1, firstReply: items.length > 1 ? text : undefined }, ...items.slice(1)]) },
-      });
-      if (saved.count === 0) return { text: "", revealedWords: [] };
-      const hint = result.hint?.trim() || "Think about what the sentence is asking for.";
-      return { text: `Not quite — hint: ${hint}\nGive the missing word or phrase one more try!`, revealedWords: [] };
-    }
-    return gradePending(user, items, first.firstReply ?? text, {
-      correct: result.correct,
-      feedback: result.feedback.trim() || (result.correct ? "Correct!" : "Not quite."),
-      rating: !result.correct ? Rating.Again : firstTry ? Rating.Good : Rating.Hard,
-      where,
-    });
-  }
 
-  // Atomically claim the reminder or legacy quiz so concurrent deliveries handle it once.
-  const claimed = await prisma.message.updateMany({
-    where,
-    data: { answered: true },
-  });
-  if (claimed.count === 0) return { text: "", revealedWords: [] };
-
-  try {
-    if (pending.kind === "reminder") {
+  if (pending.kind === "reminder" || index === -1) {
+    // Atomically claim it so concurrent deliveries handle it once.
+    const claimed = await prisma.message.updateMany({ where, data: { answered: true } });
+    if (claimed.count === 0) return NOTHING;
+    if (pending.kind !== "reminder") return { text: "Got it!", revealedWords: [] };
+    try {
       // Mark any older unanswered quizzes as answered so the learner's next reply
       // grades the fresh lesson we're about to send (their due cards stay due in FSRS).
       await prisma.message.updateMany({
@@ -429,99 +329,126 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
         text: sent ? "" : "You're all caught up — no words due right now. 📚",
         revealedWords: [],
       };
+    } catch (err) {
+      // Release the claim so a webhook retry can handle it.
+      await prisma.message
+        .update({ where: { id: pending.id }, data: { answered: false } })
+        .catch((e) => console.error("failed to release pending claim", e));
+      throw err;
     }
-    return await gradePending(user, items, text);
-  } catch (err) {
-    // Release the claim so a webhook retry can handle it.
-    await prisma.message
-      .update({ where: { id: pending.id }, data: { answered: false } })
-      .catch((e) => console.error("failed to release pending claim", e));
-    throw err;
   }
-}
 
-async function gradePending(
-  user: User,
-  items: QuizItem[],
-  text: string,
-  scene?: SceneGrade,
-): Promise<ReplyResult> {
-  const graded = items.length > 0 && (!scene || items.length > 1) ? await gradeAnswers(user.language, items, text) : [];
-  if (scene) graded[0] = scene;
+  const item = items[index];
   const now = new Date();
   const rtl = isRtl(user.language);
-
-  // One block per item, one field per line (RTL script never shares a line with Latin text).
-  const blocks: string[][] = [];
+  // One field per line (RTL script never shares a line with Latin text).
+  let block: string[];
   const revealedWords: Word[] = [];
   const writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const { correct, feedback } = graded[i];
-    const sceneResult = i === 0 ? scene : undefined;
-    const rating = sceneResult?.rating ?? (correct ? Rating.Good : Rating.Again);
-    const mark = `${i + 1}. ${correct ? "✓" : "✗"}`;
+  const answerLines = (mark: string, term: string, transliteration: string | null | undefined, answer: string) =>
+    rtl ? [mark, term, ...(transliteration ? [transliteration] : [])] : [`${mark} ${answer}`];
 
-    if (item.type === "review") {
-      const card = await prisma.card.findUnique({ where: { id: item.cardId }, include: { word: true } });
-      if (card) writes.push((tx) => tx.card.update({ where: { id: card.id }, data: review(card, rating, now) }));
-      const word = card?.word;
-      if (sceneResult) {
-        const sceneMark = `${correct ? "✓" : "✗"} ${feedback}`;
-        const term = word?.term ?? item.term ?? item.answer;
-        const transliteration = word ? word.transliteration : item.transliteration;
-        blocks.push(rtl ? [sceneMark, term, ...(transliteration ? [transliteration] : [])] : [`${sceneMark} ${item.answer}`]);
-      } else if (!word) blocks.push(correct ? [`${mark} ${item.answer}`] : [`${mark} ${feedback}`, item.answer]);
-      else if (correct) blocks.push(headLines(mark, word, rtl));
-      else blocks.push([`${mark} ${feedback}`, ...termLines(word)]);
-      continue;
+  if (item.type === "review") {
+    const card = await prisma.card.findUnique({ where: { id: item.cardId }, include: { word: true } });
+    const canRetry = item.attempts === 0;
+    const result = await gradeSceneAnswer({
+      language: user.language,
+      scene: item.prompt,
+      term: card?.word.term ?? item.term ?? item.answer,
+      translation: card?.word.translation ?? item.translation ?? "",
+      transliteration: card ? card.word.transliteration : item.transliteration,
+      userReply: text,
+      includeHint: canRetry,
+    });
+    if (!result.correct && canRetry) {
+      const saved = await prisma.message.updateMany({
+        where,
+        data: { quizItems: JSON.stringify(items.map((it, i) => (i === index ? { ...item, attempts: 1 } : it))) },
+      });
+      if (saved.count === 0) return NOTHING;
+      const hint = result.hint?.trim() || "Think about what the sentence is asking for.";
+      return { text: `Not quite — hint: ${hint}\nGive the missing word or phrase one more try!`, revealedWords: [] };
     }
-
-    // Guess-first item: the reveal is the lesson. Create the card now (Good if
-    // guessed right, Again if not) so it comes back as a free-recall review.
+    const firstTry = item.attempts !== 1;
+    const rating = !result.correct ? Rating.Again : firstTry ? Rating.Good : Rating.Hard;
+    if (card) {
+      const next = review(card, rating, now);
+      writes.push((tx) => tx.card.update({ where: { id: card.id }, data: next }));
+      writes.push((tx) => tx.reviewLog.create({ data: reviewLogData(card, "review", rating, firstTry, next.due, now) }));
+    }
+    const mark = `${result.correct ? "✓" : "✗"} ${result.feedback.trim() || (result.correct ? "Correct!" : "Not quite.")}`;
+    block = answerLines(mark, card?.word.term ?? item.term ?? item.answer, card ? card.word.transliteration : item.transliteration, item.answer);
+  } else {
     const word = await prisma.word.findUnique({ where: { id: item.wordId } });
     if (!word) {
-      blocks.push([`${mark} ${item.answer}`]);
-      continue;
+      block = [item.answer];
+    } else if (item.type === "new") {
+      // The guess is an attempt, not evidence of memory: reveal the word and rate nothing.
+      const correct = await gradeGuess({ language: user.language, term: word.term, translation: word.translation, userReply: text });
+      block = [
+        ...headLines(correct ? "✓ Nice guess!" : "Good try — it's:", word, rtl),
+        `= ${word.translation}`,
+        ...(await exampleLines(user.language, word)),
+      ];
+      revealedWords.push(word);
+    } else {
+      const result = await gradeSceneAnswer({
+        language: user.language,
+        scene: item.prompt,
+        term: word.term,
+        translation: word.translation,
+        transliteration: word.transliteration,
+        userReply: text,
+        includeHint: false,
+      });
+      const rating = result.correct ? Rating.Good : Rating.Again;
+      const blank = blankCard(user.id, word.id, now);
+      // A recall minutes after the reveal says little: the first real review is the next day.
+      const scheduled = review(blank, rating, now);
+      const next = { ...scheduled, due: new Date(Math.min(scheduled.due.getTime(), now.getTime() + DAY_MS)) };
+      writes.push(async (tx) => {
+        const key = { userId_wordId: { userId: user.id, wordId: word.id } };
+        if (await tx.card.findUnique({ where: key })) return;
+        const card = await tx.card.create({ data: { userId: user.id, wordId: word.id, ...next } });
+        await tx.reviewLog.create({ data: reviewLogData({ ...blank, id: card.id }, "recall", rating, true, next.due, now) });
+      });
+      const mark = `${result.correct ? "✓" : "✗"} ${result.feedback.trim() || (result.correct ? "Correct!" : "Not quite.")}`;
+      block = answerLines(mark, word.term, word.transliteration, item.answer);
     }
-    writes.push((tx) => tx.card.upsert({
-      where: { userId_wordId: { userId: user.id, wordId: word.id } },
-      create: { userId: user.id, wordId: word.id, ...review(blankCard(user.id, word.id, now), rating, now) },
-      update: {},
-    }));
-    blocks.push([...headLines(mark, word, rtl), `= ${word.translation}`, ...(await exampleLines(user.language, word))]);
-    revealedWords.push(word);
   }
 
-  // Streak: increment once per local day.
-  const todayStart = startOfLocalDayUtc(user.timezone, now);
-  const answeredToday = user.lastAnsweredAt && user.lastAnsweredAt >= todayStart;
-  const yesterdayStart = new Date(todayStart.getTime() - 24 * 3600_000);
-  const answeredYesterday = user.lastAnsweredAt && user.lastAnsweredAt >= yesterdayStart && user.lastAnsweredAt < todayStart;
-  const newStreak = answeredToday ? user.streak : answeredYesterday ? user.streak + 1 : 1;
-  writes.push((tx) => tx.user.update({
-    where: { id: user.id },
-    data: { streak: newStreak, lastAnsweredAt: now },
-  }));
+  const updated = items.map((it, i) => (i === index ? { ...item, done: true } : it));
+  const nextItem = updated[index + 1];
+  // Any graded reply keeps the day alive.
+  const newStreak = nextStreak(user.streak, user.lastAnsweredAt, user.timezone, now);
   const finalized = await prisma.$transaction(async (tx) => {
-    if (scene) {
-      const saved = await tx.message.updateMany({ where: scene.where, data: { answered: true } });
-      if (saved.count === 0) return false;
-    }
+    const saved = await tx.message.updateMany({ where, data: { quizItems: JSON.stringify(updated), answered: !nextItem } });
+    if (saved.count === 0) return false;
     for (const write of writes) await write(tx);
+    await tx.user.update({ where: { id: user.id }, data: { streak: newStreak, lastAnsweredAt: now } });
     return true;
   });
-  if (!finalized) return { text: "", revealedWords: [] };
+  if (!finalized) return NOTHING;
 
-  const correctCount = graded.filter((g) => g.correct).length;
-  const summary =
-    items.length > 0
-      ? `${correctCount}/${items.length}${correctCount === items.length ? " 🎉" : ""}`
-      : "Got it!";
-  const multiLine = blocks.some((b) => b.length > 1);
+  const nextLines = !nextItem
+    ? [newStreak >= 2 ? `That's it for today — 🔥 ${newStreak}-day streak!` : "That's it for today — see you tomorrow! 👋"]
+    : formatTurn(nextItem, nextItem.type === "new" ? await prisma.word.findUnique({ where: { id: nextItem.wordId } }) : null);
+  return { text: `${block.join("\n")}\n\n${nextLines.join("\n")}`, revealedWords };
+}
+
+function reviewLogData(card: Card, kind: "review" | "recall", rating: number, firstTry: boolean, due: Date, now: Date) {
   return {
-    text: [...(scene && items.length === 1 ? [] : [summary]), ...blocks.map((b) => b.join("\n"))].join(multiLine ? "\n\n" : "\n"),
-    revealedWords,
+    userId: card.userId,
+    cardId: card.id,
+    wordId: card.wordId,
+    kind,
+    rating,
+    firstTry,
+    stateBefore: card.state,
+    stabilityBefore: card.stability,
+    difficultyBefore: card.difficulty,
+    elapsedDays: card.lastReview ? (now.getTime() - card.lastReview.getTime()) / DAY_MS : 0,
+    scheduledDays: (due.getTime() - now.getTime()) / DAY_MS,
   };
 }
 
@@ -544,7 +471,7 @@ function termLines(word: Word): string[] {
   return word.transliteration ? [word.term, word.transliteration] : [word.term];
 }
 
-/** `1. ✓ gracias` when the term is plain Latin script; otherwise mark, term and transliteration on separate lines. */
+/** `✓ gracias` when the term is plain Latin script; otherwise mark, term and transliteration on separate lines. */
 function headLines(mark: string, word: Word, rtl: boolean): string[] {
   return rtl || word.transliteration ? [mark, ...termLines(word)] : [`${mark} ${word.term}`];
 }
