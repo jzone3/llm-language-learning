@@ -15,7 +15,7 @@ test("German seed ranks retain the revised lexical items", () => {
   }
 });
 
-test("German quizzes avoid overlapping distractors and accept word-level answers", async (t) => {
+test("German lessons take a free guess, recall the new word, and accept word-level answers", async (t) => {
   const database = new URL(process.env.DATABASE_URL ?? "");
   assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(database.hostname), "Use a local test database.");
   process.env.OPENAI_API_KEY = "stub";
@@ -40,11 +40,7 @@ test("German quizzes avoid overlapping distractors and accept word-level answers
       output = { sentence: "Ich habe keine Ahnung.", sentence_en: "I have no idea." };
     } else {
       const payload = JSON.parse(user);
-      if ("learner_reply" in payload) {
-        assert.equal(payload.learner_reply, "no idea");
-        assert.match(system, /"keine Ahnung", "no idea" is the correct English meaning/);
-        output = { results: [{ answer: "no idea", correct: false, feedback: "" }] };
-      } else if ("userReply" in payload) {
+      if ("userReply" in payload) {
         assert.equal(payload.userReply, "keine Ahnung");
         assert.match(system, /bare word or phrase is enough.*ignore its grammar/);
         output = { correct: true, feedback: "Correct!" };
@@ -56,7 +52,7 @@ test("German quizzes avoid overlapping distractors and accept word-level answers
   });
 
   const { prisma } = await import("../src/lib/db");
-  const { buildOptions, handleReply, sendLesson } = await import("../src/lib/engine");
+  const { handleReply, sendLesson } = await import("../src/lib/engine");
   let userId: string | undefined;
   try {
     const words = await prisma.word.findMany({ where: { language: "de" }, orderBy: { rank: "asc" } });
@@ -69,24 +65,6 @@ test("German quizzes avoid overlapping distractors and accept word-level answers
       assert.ok(match, term);
       return match;
     };
-    const unrelated = [word("viel Glück"), word("wie bitte?")];
-    for (const [first, second] of [
-      ["es tut mir leid", "Entschuldigung"],
-      ["kein Problem", "passt schon"],
-      ["tschüss", "bis später"],
-      ["tschüss", "auf Wiedersehen"],
-    ]) {
-      const target = word(first);
-      const overlap = word(second);
-      const options = buildOptions(target, [target, overlap, ...unrelated]);
-      assert.deepEqual(new Set(options.options), new Set([target, ...unrelated].map(({ translation }) => translation)));
-      assert.equal(options.options[options.correctIndex], target.translation);
-
-      const [distractor] = unrelated;
-      const { options: alternativeOptions } = buildOptions(distractor, [distractor, target, overlap]);
-      assert.equal(alternativeOptions.length, 2, `kept two forms of ${first}`);
-    }
-
     const target = word("keine Ahnung");
     const user = await prisma.user.create({
       data: {
@@ -96,11 +74,13 @@ test("German quizzes avoid overlapping distractors and accept word-level answers
     });
     userId = user.id;
     const lesson = await sendLesson(user, { includeNewWords: true });
-    assert.match(lesson?.body ?? "", /keine Ahnung.*\n.*no idea/);
+    assert.equal(lesson?.body, "New word — guess what it means:\nkeine Ahnung");
     const reveal = await handleReply(user, "no idea");
-    assert.match(reveal.text, /1\/1.*\n+1\. ✓ keine Ahnung/);
-    assert.match(reveal.text, /Ich habe keine Ahnung\.\nI have no idea\./);
-    assert.match(prompts[1], /Kohle as cash, not coal.*article in the entry shows gender/);
+    assert.match(reveal.text, /^✓ Nice guess! keine Ahnung\n= no idea\nIch habe keine Ahnung\.\nI have no idea\.\n\nAnd how do you say "no idea"\?$/);
+    assert.equal(await prisma.card.count({ where: { userId } }), 0);
+    const recall = await handleReply(user, "keine Ahnung");
+    assert.match(recall.text, /^✓ Correct! keine Ahnung\n\nThat's it for today/);
+    assert.match(prompts[0], /Kohle as cash, not coal.*article in the entry shows gender/);
 
     const card = await prisma.card.findUniqueOrThrow({ where: { userId_wordId: { userId, wordId: target.id } } });
     await prisma.card.update({ where: { id: card.id }, data: { due: new Date(0) } });
@@ -110,6 +90,10 @@ test("German quizzes avoid overlapping distractors and accept word-level answers
     const reply = await handleReply(user, "keine Ahnung");
     assert.match(reply.text, /✓ Correct! keine Ahnung/);
     assert.equal(sends, 2);
+    assert.deepEqual(
+      (await prisma.reviewLog.findMany({ where: { userId }, orderBy: { createdAt: "asc" } })).map(({ kind, rating, firstTry }) => ({ kind, rating, firstTry })),
+      [{ kind: "recall", rating: 3, firstTry: true }, { kind: "review", rating: 3, firstTry: true }],
+    );
   } finally {
     if (userId) {
       await prisma.message.deleteMany({ where: { userId } });

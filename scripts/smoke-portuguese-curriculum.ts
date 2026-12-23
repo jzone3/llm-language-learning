@@ -33,8 +33,7 @@ async function main() {
   const { prisma } = await import("../src/lib/db");
   const { POST: start } = await import("../src/app/api/placement/start/route");
   const { POST: submit } = await import("../src/app/api/placement/submit/route");
-  const { generateSceneQuiz, generateSentence, gradeAnswers, gradeSceneAnswer, pickNextWords } = await import("../src/lib/llm");
-  const { buildOptions } = await import("../src/lib/engine");
+  const { generateSceneQuiz, generateSentence, gradeGuess, gradeSceneAnswer, pickNextWords } = await import("../src/lib/llm");
   const data = { phone: "+15550009998", token: randomUUID() };
   let userId: string | undefined;
   try {
@@ -82,35 +81,29 @@ async function main() {
     const noIdea = words.find(({ term }) => term === "não faço ideia");
     assert.ok(boaNoite && noIdea);
     assert.equal(boaNoite.translation, "good evening / good night");
-    const { options, correctIndex } = buildOptions(noIdea, words);
-    const result = await gradeAnswers("pt", [{
-      type: "new", wordId: noIdea.id, prompt: "Meaning of não faço ideia?",
-      answer: noIdea.translation, options, correctIndex,
-    }], "no idea");
-    assert.equal(result[0].correct, true);
-    assert.match(prompts[0], /accept obrigado and obrigada/);
-    assert.match(prompts[0], /"no idea" is correct when it translates the term/);
+    const guessed = await gradeGuess({ language: "pt", term: noIdea.term, translation: noIdea.translation, userReply: "no idea" });
+    assert.equal(guessed, true);
     await generateSentence("pt", boaNoite.term, boaNoite.translation);
-    assert.match(prompts[1], /natural, everyday Brazilian Portuguese/);
+    assert.match(prompts[0], /natural, everyday Brazilian Portuguese/);
     await generateSentence("es", "hola", "hello");
-    assert.doesNotMatch(prompts[2], /Brazilian Portuguese/);
+    assert.doesNotMatch(prompts[1], /Brazilian Portuguese/);
     await pickNextWords({ language: "pt", level: "beginner", performance: [], candidates: [boaNoite], count: 1 });
-    assert.match(prompts[3], /Prioritize broadly useful Brazilian Portuguese/);
+    assert.match(prompts[2], /Prioritize broadly useful Brazilian Portuguese/);
     await gradeSceneAnswer({
       language: "pt", scene: "You thank a friend. Muito ___.", term: "obrigado",
       translation: "thank you", userReply: "obrigada", includeHint: true,
     });
-    assert.match(prompts[4], /accept obrigado and obrigada/);
-    assert.match(prompts[4], /avó for avô/);
+    assert.match(prompts[3], /accept obrigado and obrigada/);
+    assert.match(prompts[3], /avó for avô/);
     const mau = words.find(({ term }) => term === "mau");
     assert.ok(mau);
     const { sentence } = await generateSceneQuiz({
       language: "pt", term: mau.term, translation: mau.translation, kind: mau.kind, level: "beginner",
     });
     assert.equal(sentence.replace("___", mau.term), "Ele está de mau humor.");
-    assert.match(prompts[5], /natural, everyday Brazilian Portuguese/);
-    assert.match(prompts[5], /unless the gloss explicitly labels the target as usage from Portugal/);
-    assert.match(prompts[5], /natural form of the target fits the blank/);
+    assert.match(prompts[4], /natural, everyday Brazilian Portuguese/);
+    assert.match(prompts[4], /unless the gloss explicitly labels the target as usage from Portugal/);
+    assert.match(prompts[4], /natural form of the target fits the blank/);
     console.log("Portuguese lesson: vocabulary answer and prompt checks passed (OpenAI and WhatsApp stubbed).");
   } finally {
     if (userId) {

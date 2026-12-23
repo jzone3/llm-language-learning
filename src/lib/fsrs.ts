@@ -1,7 +1,8 @@
 import { fsrs, generatorParameters, Rating, type Card as FsrsCard, type State } from "ts-fsrs";
 import type { Card } from "@prisma/client";
 
-const scheduler = fsrs(generatorParameters({ enable_fuzz: true }));
+// One lesson a day: the default 1m/10m steps never run, so a word's next review is the next day.
+const scheduler = fsrs(generatorParameters({ enable_fuzz: true, learning_steps: ["1d"], relearning_steps: ["1d"] }));
 
 export { Rating };
 

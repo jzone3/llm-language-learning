@@ -1,4 +1,4 @@
-// Smoke test: quiz-only send + reply grading + image-at-reveal, with Graph API stubbed.
+// Smoke test: lesson chat (guess, reveal, recall) + image-at-reveal, with Graph API stubbed.
 // Run: npx tsx --env-file=.env scripts/smoke-quiz-images.ts
 const sent: { url: string; body: unknown }[] = [];
 const realFetch = globalThis.fetch;
@@ -29,19 +29,20 @@ async function main() {
 
   const quiz = await sendLesson(user, { includeNewWords: true });
   console.log("--- quiz ---\n" + quiz?.body);
-  const items = JSON.parse(quiz!.quizItems!) as { type: string; wordId?: string; correctIndex?: number }[];
+  const items = JSON.parse(quiz!.quizItems!) as { type: string; wordId?: string }[];
   const newItems = items.filter((i) => i.type === "new");
   // Pre-set imageUrl so no OpenAI/Blob call is needed.
   for (const it of newItems) {
     await prisma.word.update({ where: { id: it.wordId! }, data: { imageUrl: `https://example.com/${it.wordId}.jpg` } });
   }
 
-  const letters = ["a", "b", "c"];
-  const answer = items.map((it, i) => `${i + 1}. ${it.type === "new" ? letters[it.correctIndex!] : "idk"}`).join("\n");
-  const result = await handleReply(user, answer);
-  console.log("--- feedback ---\n" + result.text);
-  console.log("revealedWords:", result.revealedWords.map((w) => w.term));
-  await sendNewWordImages(user, result.revealedWords);
+  // One reply per turn: a guess per new word, then a recall of each.
+  for (let turn = 0; turn < items.length; turn++) {
+    const result = await handleReply(user, "idk");
+    console.log(`--- feedback ${turn + 1} ---\n` + result.text);
+    console.log("revealedWords:", result.revealedWords.map((w) => w.term));
+    await sendNewWordImages(user, result.revealedWords);
+  }
 
   const imageSends = sent.filter((s) => (s.body as { type?: string })?.type === "image");
   console.log("image payloads:", JSON.stringify(imageSends.map((s) => s.body), null, 1));

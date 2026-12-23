@@ -39,7 +39,7 @@ async function main() {
   const { POST: startPlacement } = await import("../src/app/api/placement/start/route");
   const { POST: submitPlacement } = await import("../src/app/api/placement/submit/route");
   const { findPendingQuiz, handleReply, parseQuizItems } = await import("../src/lib/engine");
-  const { generateSentence, gradeAnswers, gradeSceneAnswer } = await import("../src/lib/llm");
+  const { generateSentence, gradeSceneAnswer } = await import("../src/lib/llm");
   let userId: string | undefined;
   try {
     const words = await prisma.word.findMany({ where: { language: "fr" }, orderBy: { rank: "asc" } });
@@ -70,22 +70,27 @@ async function main() {
     const { knownCount, firstLessonSent } = await submitted.json();
     assert.equal(knownCount, 1);
     assert.equal(firstLessonSent, true);
-    assert.ok(sent.some((body) => body.includes("s'il vous plaît") && body.includes("please (formal or plural)")));
+    assert.ok(sent.some((body) => body.includes("s'il vous plaît") && !body.includes("please (formal or plural)")));
 
     const pending = await findPendingQuiz(user.id);
     assert.ok(pending?.quizItems);
     const [item] = parseQuizItems(pending.quizItems);
     assert.ok(item.type === "new");
-    const reply = await handleReply(user, "abc"[item.correctIndex]);
+    const reply = await handleReply(user, "please");
     assert.match(reply.text, /please \(formal or plural\)/);
     assert.match(reply.text, /S'il vous plaît, attendez ici\./);
     assert.match(reply.text, /Please wait here\./);
+    assert.match(reply.text, /And how do you say "please \(formal or plural\)"\?$/);
+    assert.equal(await prisma.card.count({ where: { userId, wordId: please.id } }), 0, "the guess is not rated");
+    const recall = await handleReply(user, "s'il vous plaît");
+    assert.match(recall.text, /^✓ Correct! s'il vous plaît\n\nThat's it for today/);
     assert.equal(await prisma.card.count({ where: { userId, wordId: please.id } }), 1);
-    assert.match(requests[1].system, /idiomatic everyday French.*glossed senses.*register/);
+    assert.equal(await prisma.reviewLog.count({ where: { userId, kind: "recall", rating: 3 } }), 1);
+    assert.match(requests[0].system, /idiomatic everyday French.*glossed senses.*register/);
 
-    const review = [{ type: "review", cardId: "stub", prompt: '"friend" in French?', answer: "ami" }] as const;
-    await gradeAnswers("fr", [...review], "amie");
-    await gradeAnswers("es", [...review], "amiga");
+    const review = { prompt: '"friend" in French?', answer: "ami" };
+    await gradeSceneAnswer({ language: "fr", scene: review.prompt, term: review.answer, translation: "friend", userReply: "amie", includeHint: false });
+    await gradeSceneAnswer({ language: "es", scene: review.prompt, term: "amigo", translation: "friend", userReply: "amiga", includeHint: false });
     await generateSentence("es", "gracias", "thank you");
     assert.match(requests[2].system, /amie for ami.*oe for œ.*non for nom/);
     assert.match(requests[2].system, /a missing or wrong article/);

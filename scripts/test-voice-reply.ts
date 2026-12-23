@@ -197,15 +197,16 @@ function durationSeconds(bytes: Buffer): number {
 // Cases
 // ---------------------------------------------------------------------------
 
-type ItemSpec = { review: string } | { mc: string; correct: number };
-type Expect = boolean | "none";
+type ItemSpec = { review: string } | { guess: string };
+type Expect = boolean;
 type Case = {
   name: string;
   language: string;
-  items: ItemSpec[];
+  /** The question the voice note answers: a lesson is a chat of one-word turns. */
+  item: ItemSpec;
   speech: Speech;
-  /** Per-item: true = ✓, false = ✗ (any feedback), "none" = ✗ specifically because no answer was given. */
-  expect: Expect[];
+  /** true = ✓, false = ✗ (any feedback). */
+  expect: Expect;
   /** For clips with no usable speech: the quiz must stay unanswered and this reply be sent. */
   expectNoTranscript?: RegExp;
   /** Reported but never fails the run: sub-second TTS clips that Whisper mishears (real voice notes have lead-in/out). */
@@ -215,115 +216,104 @@ type Case = {
 
 const CASES: Case[] = [
   {
-    name: "hebrew-three",
-    description: "Hebrew review answers spoken in Hebrew: toda, bevakasha, shalom",
+    name: "hebrew-review",
+    description: "Hebrew review answer spoken in Hebrew: toda",
     language: "he",
-    items: [{ review: "תודה" }, { review: "בבקשה" }, { review: "שלום" }],
-    speech: { kind: "tts", text: "תודה, בבקשה, שלום.", voice: "onyx" },
-    expect: [true, true, true],
+    item: { review: "תודה" },
+    speech: { kind: "tts", text: "תודה, תודה.", voice: "onyx" },
+    expect: true,
   },
   {
-    name: "mc-letters-english",
-    description: "Multiple-choice answers spoken in English: 'A, B, the second one' (item 3's answer is c)",
+    name: "guess-english",
+    description: "Free guess at a new word's meaning, spoken in English: 'friend'",
     language: "he",
-    items: [{ mc: "חבר", correct: 0 }, { mc: "מים", correct: 1 }, { mc: "כסף", correct: 2 }],
-    speech: { kind: "tts", text: "A, B, the second one.", voice: "nova" },
-    expect: [true, true, false],
-  },
-  {
-    name: "single-letter-b",
-    description: "One multiple-choice item answered with a bare 'B' (0.4s clip)",
-    language: "he",
-    items: [{ mc: "חבר", correct: 1 }],
-    speech: { kind: "tts", text: "B.", voice: "alloy" },
-    expect: [true],
-    informational: true,
+    item: { guess: "חבר" },
+    speech: { kind: "tts", text: "I think it means friend.", voice: "nova" },
+    expect: true,
   },
   {
     name: "single-word-toda",
     description: "One review item answered with a bare 'toda' (0.5s clip)",
     language: "he",
-    items: [{ review: "תודה" }],
+    item: { review: "תודה" },
     speech: { kind: "tts", text: "Toda.", voice: "fable" },
-    expect: [true],
+    expect: true,
     informational: true,
   },
   {
-    name: "hesitant-two",
-    description: "'Um, bevakasha? And shalom.' over 2 review items",
+    name: "hesitant",
+    description: "'Um, bevakasha?'",
     language: "he",
-    items: [{ review: "בבקשה" }, { review: "שלום" }],
-    speech: { kind: "tts", text: "Um, bevakasha? And shalom.", voice: "echo" },
-    expect: [true, true],
+    item: { review: "בבקשה" },
+    speech: { kind: "tts", text: "Um, bevakasha?", voice: "echo" },
+    expect: true,
     informational: true,
   },
   {
-    name: "hebrew-ken-lo-hayom",
-    description: "Short Hebrew words that whisper-1 mangles: ken, lo, hayom",
+    name: "hebrew-hayom",
+    description: "A short Hebrew word that whisper-1 mangles: hayom",
     language: "he",
-    items: [{ review: "כן" }, { review: "לא" }, { review: "היום" }],
-    speech: { kind: "tts", text: "כן, לא, היום.", voice: "nova" },
-    expect: [true, true, true],
+    item: { review: "היום" },
+    speech: { kind: "tts", text: "היום.", voice: "nova" },
+    expect: true,
     informational: true,
   },
   {
-    name: "mixed-toda-idk-c",
-    description: "Mixed reply: 'toda, I don't know, c' over 2 review items + 1 multiple choice",
+    name: "idk",
+    description: "'I don't know' to a review",
     language: "he",
-    items: [{ review: "תודה" }, { review: "בבקשה" }, { mc: "ספר", correct: 2 }],
-    speech: { kind: "tts", text: "תודה, I don't know, C.", voice: "echo" },
-    expect: [true, false, true],
+    item: { review: "בבקשה" },
+    speech: { kind: "tts", text: "I don't know.", voice: "echo" },
+    expect: false,
   },
   {
     name: "spanish-accent",
-    description: "Spanish review answers spoken by a Spanish voice: gracias, por favor, buenos días",
+    description: "Spanish review answer spoken by a Spanish voice: buenos días",
     language: "es",
-    items: [{ review: "gracias" }, { review: "por favor" }, { review: "buenos días" }],
-    speech: { kind: "tts", text: "Gracias, por favor, buenos días.", voice: "nova" },
-    expect: [true, true, true],
+    item: { review: "buenos días" },
+    speech: { kind: "tts", text: "Buenos días.", voice: "nova" },
+    expect: true,
   },
   {
     name: "noise-only",
     description: "4s of pink noise, no speech",
     language: "he",
-    items: [{ review: "תודה" }, { review: "בבקשה" }],
+    item: { review: "תודה" },
     speech: { kind: "noise" },
-    expect: ["none", "none"],
+    expect: false,
     expectNoTranscript: /couldn't hear anything/i,
   },
   {
     name: "silence-only",
     description: "3s of digital silence",
     language: "he",
-    items: [{ review: "תודה" }, { review: "בבקשה" }],
+    item: { review: "תודה" },
     speech: { kind: "silence" },
-    expect: ["none", "none"],
+    expect: false,
     expectNoTranscript: /couldn't hear anything/i,
   },
   {
-    name: "quiet-partial",
-    description: "Mostly noise, with a faint 'toda' in the middle (answers item 1 only)",
+    name: "quiet",
+    description: "Mostly noise, with a faint 'toda' in the middle",
     language: "he",
-    items: [{ review: "תודה" }, { review: "בבקשה" }, { review: "שלום" }],
+    item: { review: "תודה" },
     speech: { kind: "quiet", text: "תודה.", voice: "onyx" },
-    expect: [true, "none", "none"],
+    expect: true,
   },
   {
     name: "rambling-long",
-    description: "20s+ rambling English reply with the Hebrew answers embedded",
+    description: "Long rambling English reply with the Hebrew answer embedded",
     language: "he",
-    items: [{ review: "תודה" }, { review: "בבקשה" }, { review: "שלום" }],
+    item: { review: "תודה" },
     speech: {
       kind: "tts",
       voice: "fable",
       text:
-        "Okay, um, let me think about this one. So the first one, thank you... I'm pretty sure that's toda. Yeah, toda. " +
-        "Number two, please, hmm, that one's a bit harder... bevakasha? I think it's bevakasha. " +
-        "And then the third one, hello, that's the easy one, that's shalom. " +
+        "Okay, um, let me think about this one. So, thank you... I'm pretty sure that's toda. Yeah, toda. " +
         "Sorry this is so long, I'm walking to the train right now and it's kind of loud out here. " +
-        "Okay, that's it. Toda, bevakasha, shalom.",
+        "Okay, that's it. Toda.",
     },
-    expect: [true, true, true],
+    expect: true,
   },
 ];
 
@@ -336,8 +326,8 @@ type Result = {
   seconds: number;
   transcript: string | null;
   reply: string | null;
-  graded: Expect[] | null;
-  expected: Expect[];
+  graded: Expect | null;
+  expected: Expect | null;
   pass: boolean;
   informational?: boolean;
   notes: string[];
@@ -374,7 +364,7 @@ async function main() {
   const stub = await startStub();
 
   const { prisma } = await import("../src/lib/db");
-  const { buildOptions, formatQuiz } = await import("../src/lib/engine");
+  const { formatTurn } = await import("../src/lib/engine");
   type QuizItem = import("../src/lib/engine").QuizItem;
   const { validateWebhookSignature } = await import("../src/lib/whatsapp");
   const { POST } = await import("../src/app/api/whatsapp/webhook/route");
@@ -413,13 +403,13 @@ async function main() {
     return { user, from };
   }
 
-  async function seedQuiz(userId: string, language: string, specs: ItemSpec[]) {
+  async function seedQuiz(userId: string, language: string, spec: ItemSpec) {
     const pool = await prisma.word.findMany({ where: { language } });
     const byTerm = new Map(pool.map((w) => [w.term, w]));
     const items: QuizItem[] = [];
-    const newWords = new Map<string, Word>();
     const past = new Date(Date.now() - 2 * 24 * 3600_000);
-    for (const spec of specs) {
+    let shown: Word | undefined;
+    {
       if ("review" in spec) {
         const word = byTerm.get(spec.review);
         if (!word) throw new Error(`no ${language} word "${spec.review}"`);
@@ -433,25 +423,19 @@ async function main() {
           answer: word.transliteration ? `${word.term} (${word.transliteration})` : word.term,
         });
       } else {
-        const word = byTerm.get(spec.mc);
-        if (!word) throw new Error(`no ${language} word "${spec.mc}"`);
-        const built = buildOptions(word, pool);
-        // Place the right answer at the requested letter so the expected grade is known.
-        const options = built.options.filter((_, i) => i !== built.correctIndex);
-        options.splice(spec.correct, 0, word.translation);
-        newWords.set(word.id, word);
+        const word = byTerm.get(spec.guess);
+        if (!word) throw new Error(`no ${language} word "${spec.guess}"`);
+        shown = word;
         items.push({
           type: "new",
           wordId: word.id,
           prompt: word.transliteration ? `Meaning of ${word.term} (${word.transliteration})?` : `Meaning of ${word.term}?`,
           answer: word.translation,
-          options,
-          correctIndex: spec.correct,
         });
       }
     }
     const quiz = await prisma.message.create({
-      data: { userId, direction: "out", kind: "quiz", body: formatQuiz(items, newWords, 0), quizItems: JSON.stringify(items) },
+      data: { userId, direction: "out", kind: "quiz", body: formatTurn(items[0], shown).join("\n"), quizItems: JSON.stringify(items) },
     });
     return { quiz, items };
   }
@@ -460,21 +444,9 @@ async function main() {
     return outbound.filter((o) => o.to === `+${from}` && o.at >= since);
   }
 
-  /** Parse "1. ✓" / "2. ✗ no answer" lines out of the feedback message. */
-  function parseFeedback(reply: string, count: number): Expect[] {
-    const graded: Expect[] = [];
-    for (let i = 1; i <= count; i++) {
-      const m = reply.match(new RegExp(`^${i}\\. (✓|✗)(.*)$`, "m"));
-      if (!m) graded.push("none");
-      else if (m[1] === "✓") graded.push(true);
-      else graded.push(/no answer/i.test(m[2]) ? "none" : false);
-    }
-    return graded;
-  }
-
-  /** `false` accepts any ✗; `"none"` requires the "no answer" ✗. */
-  function matches(graded: Expect, expected: Expect) {
-    return expected === false ? graded !== true : graded === expected;
+  /** The feedback opens with ✓ for a right answer or guess. */
+  function parseFeedback(reply: string): Expect {
+    return reply.startsWith("✓");
   }
 
   const cases = ONLY ? CASES.filter((c) => c.name === ONLY) : CASES;
@@ -490,7 +462,7 @@ async function main() {
       const bytes = await makeAudio(c.speech);
       // Build the prompt from the same items the quiz would contain.
       const { user } = await seedUser(c.language);
-      const { items } = await seedQuiz(user.id, c.language, c.items);
+      const { items } = await seedQuiz(user.id, c.language, c.item);
       const prompt = transcriptionPrompt(c.language, items);
       const run = async (model: string, extra: Record<string, string>) => {
         const file = new File([new Uint8Array(bytes)], "reply.ogg", { type: OPUS_MIME });
@@ -523,7 +495,7 @@ async function main() {
       transcript: null,
       reply: null,
       graded: null,
-      expected: [],
+      expected: null,
       pass: good && !bad && !missing && (prod === false || badStatus === 403),
       notes: [
         `validateWebhookSignature: good=${good} tampered=${bad} missing=${missing}`,
@@ -540,7 +512,7 @@ async function main() {
     if (!bytes.subarray(0, 4).equals(Buffer.from("OggS"))) notes.push("clip is not an Ogg container");
 
     const { user, from } = await seedUser(c.language);
-    const { quiz, items } = await seedQuiz(user.id, c.language, c.items);
+    const { quiz, items } = await seedQuiz(user.id, c.language, c.item);
     const mediaId = `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
     media.set(mediaId, { bytes, mime: OPUS_MIME });
     const wamid = `wamid.${crypto.randomUUID()}`;
@@ -556,17 +528,17 @@ async function main() {
     const reply = replies.at(-1)?.body ?? null;
     const quizAfter = await prisma.message.findUnique({ where: { id: quiz.id } });
 
-    let graded: Expect[] | null = null;
+    let graded: Expect | null = null;
     let pass: boolean;
     if (c.expectNoTranscript) {
       pass = Boolean(reply && c.expectNoTranscript.test(reply)) && quizAfter?.answered === false;
       if (transcript) notes.push(`transcript was stored: "${transcript}"`);
       if (quizAfter?.answered) notes.push("quiz was marked answered on a no-speech clip");
     } else {
-      graded = reply ? parseFeedback(reply, items.length) : null;
-      pass = graded !== null && graded.every((g, i) => matches(g, c.expect[i])) && quizAfter?.answered === true;
+      graded = reply ? parseFeedback(reply) : null;
+      pass = graded === c.expect && quizAfter?.answered === true;
       if (!transcript) notes.push("no inbound transcript stored");
-      // FSRS: review cards must have been rescheduled; new items must now have a card.
+      // FSRS: review cards must have been rescheduled; a guess is never rated, so it creates no card.
       for (const item of items) {
         if (item.type === "review") {
           const card = await prisma.card.findUnique({ where: { id: item.cardId } });
@@ -576,8 +548,8 @@ async function main() {
           }
         } else {
           const card = await prisma.card.findUnique({ where: { userId_wordId: { userId: user.id, wordId: item.wordId } } });
-          if (!card || card.state === 0) {
-            notes.push("no card created for new item");
+          if (card) {
+            notes.push("a card was created for an unrated guess");
             pass = false;
           }
         }
@@ -589,7 +561,7 @@ async function main() {
     console.log(`${pass ? "PASS" : c.informational ? "INFO" : "FAIL"} ${c.name} (${seconds.toFixed(1)}s) → ${JSON.stringify(transcript)}`);
 
     // Webhook retry with the same wamid must not re-grade or re-reply.
-    if (c.name === "hebrew-three") {
+    if (c.name === "hebrew-review") {
       const cardsBefore = await prisma.card.findMany({ where: { userId: user.id }, orderBy: { id: "asc" } });
       const t1 = Date.now();
       const retryStatus = await post(raw);
@@ -603,7 +575,7 @@ async function main() {
         transcript: null,
         reply: retryReplies.at(-1)?.body ?? null,
         graded: null,
-        expected: [],
+        expected: null,
         pass: retryStatus === 200 && unchanged && retryReplies.length === 0 && inboundCount === 1,
         notes: [
           `status=${retryStatus} cardsUnchanged=${unchanged} extraReplies=${retryReplies.length} inboundRows=${inboundCount}`,
@@ -615,7 +587,7 @@ async function main() {
   // -- Unsupported media / non-answer message types -----------------------------
   {
     const { user, from } = await seedUser("he");
-    await seedQuiz(user.id, "he", [{ review: "תודה" }]);
+    await seedQuiz(user.id, "he", { review: "תודה" });
     const unsupported: Record<string, unknown>[] = [
       { type: "image", image: { id: "img1", mime_type: "image/jpeg", sha256: "x" } },
       { type: "sticker", sticker: { id: "stk1", mime_type: "image/webp", sha256: "x", animated: false } },
@@ -643,18 +615,18 @@ async function main() {
       pass = false;
       notes.push("quiz was marked answered by an unsupported message");
     }
-    results.push({ name: "unsupported-media", seconds: 0, transcript: null, reply: null, graded: null, expected: [], pass, notes });
+    results.push({ name: "unsupported-media", seconds: 0, transcript: null, reply: null, graded: null, expected: null, pass, notes });
   }
 
   // -- Report -------------------------------------------------------------------
-  const fmt = (e: Expect[] | null) => (e === null ? "—" : e.map((g) => (g === true ? "✓" : g === false ? "✗" : "∅")).join(" "));
+  const fmt = (e: Expect | null) => (e === null ? "—" : e ? "✓" : "✗");
   const cell = (s: string | null) => (s ?? "—").replace(/\n/g, " ⏎ ").replace(/\|/g, "\\|");
   console.log("\n## Results\n");
   console.log("| case | clip | transcript | graded | expected | pass | notes |");
   console.log("|---|---|---|---|---|---|---|");
   for (const r of results) {
     console.log(
-      `| ${r.name} | ${r.seconds ? r.seconds.toFixed(1) + "s" : "—"} | ${cell(r.transcript)} | ${fmt(r.graded)} | ${fmt(r.expected.length ? r.expected : null)} | ${r.pass ? "PASS" : r.informational ? "INFO" : "FAIL"} | ${cell(r.notes.join("; ")) || ""} |`
+      `| ${r.name} | ${r.seconds ? r.seconds.toFixed(1) + "s" : "—"} | ${cell(r.transcript)} | ${fmt(r.graded)} | ${fmt(r.expected)} | ${r.pass ? "PASS" : r.informational ? "INFO" : "FAIL"} | ${cell(r.notes.join("; ")) || ""} |`
     );
   }
   console.log("\n## Replies\n");

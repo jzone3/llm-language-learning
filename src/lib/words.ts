@@ -490,17 +490,6 @@ const GERMAN: SeedWord[] = [
   { term: "chillen", translation: "to chill / hang out (slang)", kind: "slang" },
 ];
 
-const GERMAN_OVERLAPPING_TERMS = [
-  ["es tut mir leid", "Entschuldigung"],
-  ["kein Problem", "passt schon"],
-  ["bis später", "tschüss"],
-  ["tschüss", "auf Wiedersehen"],
-];
-
-export function hasOverlappingGermanMeaning(term: string, other: string): boolean {
-  return GERMAN_OVERLAPPING_TERMS.some((group) => group.includes(term) && group.includes(other));
-}
-
 const ITALIAN: SeedWord[] = [
   { term: "ciao", translation: "hi / bye (informal)" },
   { term: "grazie", translation: "thank you" },
