@@ -3,7 +3,7 @@
 import http from "node:http";
 
 const calls = { responses: 0, images: 0, edits: [] as string[], blobs: [] as string[], prompts: [] as string[] };
-let sceneMode: "nod" | "refuse" | "fail" | "takeover" = "nod";
+let sceneMode: "nod" | "refuse" | "fail" | "takeover" | "nodtakeover" = "nod";
 let checks = 0;
 
 const server = http.createServer((req, res) => {
@@ -14,8 +14,8 @@ const server = http.createServer((req, res) => {
     if (url.pathname.endsWith("/responses")) {
       if (body.includes("input_image")) {
         checks++;
-        const ok = sceneMode !== "takeover";
-        const review = { ok, fix: ok ? null : "remove the balloons" };
+        const ok = !sceneMode.endsWith("takeover");
+        const review = { ok, fix: ok ? null : "remove the balloons", dropNod: sceneMode === "nodtakeover" };
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({ id: "c", object: "response", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(review), annotations: [] }] }] }));
       }
@@ -102,8 +102,14 @@ async function main() {
   const n = calls.images;
   const houseUrl = await getOrCreateWordImageUrl(house);
   check(calls.images === n + 1 && calls.edits.length === 2 && calls.edits.every((e) => e.startsWith('Edit this illustration of "house / home": remove the balloons')), "each review that finds a problem runs its fix edit");
+  check(calls.edits.every((e) => e.includes("Keep the Breaking Bad nod as it is.")), "fix edits keep the nod unless the review says it changes the word");
   const fr = await prisma.word.findFirstOrThrow({ where: { language: "fr", translation: "house" } });
   check(fr.imageUrl === houseUrl && houseUrl.includes("/word-house-"), "'house' (fr) shares the 'house / home' (es) image");
+
+  sceneMode = "nodtakeover";
+  const water = await prisma.word.findFirstOrThrow({ where: { language: "es", translation: "water" } });
+  await getOrCreateWordImageUrl(water);
+  check(calls.edits.length === 4 && !calls.edits.at(-1)!.includes("Keep the Breaking Bad nod"), "a nod that changes the word may be removed");
 
   await prisma.$disconnect();
   server.close();
