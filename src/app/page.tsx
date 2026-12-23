@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { SignupForm } from "@/components/SignupForm";
 import { SITE_NAME } from "@/lib/site";
 
@@ -113,6 +114,18 @@ export default function Home() {
                   🔁 The barista hands you your coffee.{"\n"}
                   <Hebrew>___ רבה!</Hebrew>
                   ___ raba!
+                </Bubble>
+                <Bubble from="them" time="8:04 AM">
+                  <Image
+                    src="/word-images/sketch-v2/hello-2cf24dba5f.jpg"
+                    alt="Pencil sketch of a person waving hello at an open door"
+                    width={176}
+                    height={176}
+                    className="mb-2 rounded-lg"
+                  />
+                  <Hebrew>שלום</Hebrew>
+                  shalom{"\n"}
+                  hello / peace
                 </Bubble>
                 <Bubble from="you" time="8:05 AM">
                   toda
