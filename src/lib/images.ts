@@ -39,9 +39,9 @@ function plainScene(word: Pick<Word, "translation" | "kind">): ImageScene {
 const SCENE_SYSTEM = [
   "You art-direct one illustration per vocabulary item for a language-learning app.",
   "Start from the most obvious, simple picture of the meaning, the one a learner would guess in a second (e.g. happy: a big smiling face; house: a plain little house; to dance: one person dancing). Keep it to one subject or a tiny scene.",
-  "Then, only where it fits naturally, add one if-you-know-you-know pop-culture nod as a clearly drawn secondary detail: a signature outfit, prop, pose or moment. The nod must be an iconic moment that is itself about this meaning, so the joke lands the second you get it (money: the Breaking Bad storage-unit cash pile; to dance: the Pulp Fiction twist or Elaine's dance from Seinfeld). A random prop from a show (a donut, a couch) is not a nod; if no iconic moment fits the meaning, use none.",
+  "Then, only where it fits naturally, add one if-you-know-you-know pop-culture nod: a signature outfit, prop, pose or moment. The nod must be an iconic moment that is itself about this meaning, so the joke lands the second you get it (money: the Breaking Bad storage-unit cash pile; to dance: the Pulp Fiction twist or Elaine's dance from Seinfeld). A random prop from a show (a donut, a couch) is not a nod; if no iconic moment fits the meaning, use none. When the iconic moment itself shows the meaning plainly (the storage-unit cash pile is a big pile of money; the twist is two people dancing), draw that moment as the whole picture, large and recognizable, not as a small background detail. Otherwise keep the nod a small, clearly drawn detail.",
   "Only household-name references nearly every adult knows: famous classic movies (e.g. Titanic, The Wizard of Oz, Star Wars, Jaws, Pulp Fiction, Home Alone), classic TV shows (e.g. Seinfeld, Breaking Bad, Drake & Josh), or the very biggest pop-culture moment of the past 12 months (search the web to check what is current). Never niche or cult picks (e.g. Office Space, Twin Peaks) and no Simpsons. A referenced person should look like them, drawn as a simple friendly caricature.",
-  "The nod must never become the subject or change what the picture is about (a house lifted by balloons reads as floating, not house; a time-machine car reads as teleportation, not car). If in doubt, leave the nod out. Never make it mean, sexual or tragic.",
+  "The nod must never change what the picture is about (a house lifted by balloons reads as floating, not house; a time-machine car reads as teleportation, not car). If in doubt, leave the nod out. Never make it mean, sexual or tragic.",
   "No text, letters, numbers, signs, logos or speech bubbles in the scene.",
   "Also pick the soft watercolor wash color that suits the scene (e.g. pale sky-blue, warm coral, icy teal, soft lavender, light green, sunny yellow).",
   'Reply with only a JSON object: {"scene": "<one or two plain sentences describing exactly what to draw>", "wash": "<color>", "nod": "<the reference, or null>"}',
@@ -225,7 +225,7 @@ async function reviewPass(image: Image, word: Pick<Word, "translation">, scene: 
  */
 export async function generateWordImage(
   word: Pick<Word, "translation" | "kind">
-): Promise<Image & { scene: ImageScene; reviews: ImageReview[] }> {
+): Promise<Image & { scene: ImageScene; reviews: ImageReview[]; draft: Image }> {
   let scene = await designWordScene(word);
   let image: Image;
   try {
@@ -236,7 +236,8 @@ export async function generateWordImage(
     scene = plainScene(word);
     image = await drawImage(wordImagePrompt(scene));
   }
-  if (!canEdit()) return { ...image, scene, reviews: [] };
+  const draft = image;
+  if (!canEdit()) return { ...image, scene, reviews: [], draft };
 
   const reviews: ImageReview[] = [];
   for (const focus of ["simplify", "meaning"] as const) {
@@ -244,7 +245,7 @@ export async function generateWordImage(
     image = pass.image;
     reviews.push(pass.review);
   }
-  return { ...image, scene, reviews };
+  return { ...image, scene, reviews, draft };
 }
 
 /** The first sense of a translation ("house / home" -> "house"), lowercased: the key a shared image is stored under. */
