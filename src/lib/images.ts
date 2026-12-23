@@ -206,7 +206,8 @@ async function reviewPass(image: Image, word: Pick<Word, "translation">, scene: 
     (focus === "simplify"
       ? "Remove every detail that does not help show the meaning and turn any colored linework or fills into gray graphite."
       : `Make it obvious at a glance that this shows "${word.translation}" and remove anything distracting.`);
-  const keepNod = scene.nod && !review.dropNod ? ` Keep the ${scene.nod} nod as it is.` : "";
+  const ownerNod = Boolean(IMAGE_HINTS[primaryGloss(word.translation)]);
+  const keepNod = scene.nod && (ownerNod || !review.dropNod) ? ` Keep the ${scene.nod} nod as it is.` : "";
   try {
     const edited = await drawImage(`Edit this illustration of "${word.translation}": ${fix}${keepNod} Keep everything else exactly as it is. ${styleRules(scene.wash)}`, image);
     return { image: edited, review };
