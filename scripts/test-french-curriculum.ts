@@ -82,7 +82,7 @@ async function main() {
     assert.match(reply.text, /And how do you say "please \(formal or plural\)"\?$/);
     assert.equal(await prisma.card.count({ where: { userId, wordId: please.id } }), 0, "the guess is not rated");
     const recall = await handleReply(user, "s'il vous plaît");
-    assert.match(recall.text, /^✅ Correct!\n\n👋 Done — see you tomorrow!$/);
+    assert.match(recall.text, /^✅ Correct!\n\nDone — see you tomorrow!$/);
     assert.equal(await prisma.card.count({ where: { userId, wordId: please.id } }), 1);
     assert.equal(await prisma.reviewLog.count({ where: { userId, kind: "recall", rating: 3 } }), 1);
     assert.match(requests[0].system, /idiomatic everyday French.*glossed senses.*register/);

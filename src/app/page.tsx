@@ -51,6 +51,28 @@ function Bubble({
   );
 }
 
+const WAVE = [5, 9, 14, 8, 16, 11, 6, 13, 18, 10, 7, 12, 15, 9, 5, 8, 12, 6];
+
+/** A learner reply sent as a WhatsApp voice note; `said` is what they say. */
+function VoiceNote({ said, length }: { said: string; length: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="sr-only">Voice note: {said}</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6 shrink-0 fill-neutral-600">
+        <path d="M8 5v14l11-7z" />
+      </svg>
+      <span aria-hidden="true" className="flex h-5 items-center gap-[2px]">
+        {WAVE.map((h, i) => (
+          <span key={i} className="w-[3px] rounded-full bg-neutral-500" style={{ height: h }} />
+        ))}
+      </span>
+      <span aria-hidden="true" className="text-[11px] text-neutral-600">
+        {length}
+      </span>
+    </span>
+  );
+}
+
 function Hebrew({ children }: { children: React.ReactNode }) {
   return (
     <span lang="he" dir="rtl" className="block text-left">
@@ -101,8 +123,8 @@ export default function Home() {
               </p>
               <ol className="mt-6 flex flex-col gap-3 rounded-2xl border border-neutral-200 bg-[#efeae2] p-4 font-mono text-sm">
                 <Bubble from="them" time="8:00 AM">
-                  🔥 5-day streak{"\n\n"}
-                  🆕 Guess the meaning:{"\n"}
+                  5-day streak{"\n\n"}
+                  Guess the meaning:{"\n"}
                   <Hebrew>שלום</Hebrew>
                   shalom
                 </Bubble>
@@ -120,12 +142,12 @@ export default function Home() {
                     height={176}
                     className="mb-2 rounded-lg"
                   />
-                  🔁 The barista hands you your coffee.{"\n"}
+                  The barista hands you your coffee.{"\n"}
                   <Hebrew>___ רבה!</Hebrew>
                   ___ raba!
                 </Bubble>
                 <Bubble from="you" time="8:05 AM">
-                  toda
+                  <VoiceNote said="toda" length="0:02" />
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
                   ✅ Correct!
@@ -138,14 +160,14 @@ export default function Home() {
                     height={176}
                     className="mb-2 rounded-lg"
                   />
-                  🗣️ And how do you say &quot;hello / peace&quot;?
+                  And how do you say &quot;hello / peace&quot;?
                 </Bubble>
                 <Bubble from="you" time="8:05 AM">
-                  shalom
+                  <VoiceNote said="shalom" length="0:02" />
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
                   ✅ Correct!{"\n\n"}
-                  🔥 6-day streak — see you tomorrow!
+                  6-day streak — see you tomorrow!
                 </Bubble>
               </ol>
             </section>

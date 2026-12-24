@@ -83,7 +83,7 @@ test("sentence readings in learner messages", async (t) => {
       const quiz = await sendLesson(user, { includeNewWords: true });
       assert.ok(quiz?.quizItems);
       const reveal = await handleReply(user, "water");
-      assert.equal(reveal.text, '✅ Yes — water\n\n🗣️ And how do you say "water"?');
+      assert.equal(reveal.text, '✅ Yes — water\n\nAnd how do you say "water"?');
       await handleReply(user, word.term);
       gradingInputs.length = 0;
 
@@ -91,7 +91,7 @@ test("sentence readings in learner messages", async (t) => {
       const reviewQuiz = await sendLesson(user, { includeNewWords: false });
       assert.equal(reviewQuiz?.body, sent[1]);
       assert.equal(sent[1], [
-        `🔁 ${scene}`, example.blank, ...(example.blankReading ? [example.blankReading] : []),
+        `${scene}`, example.blank, ...(example.blankReading ? [example.blankReading] : []),
       ].join("\n"));
       await handleReply(user, word.term);
       assert.deepEqual(gradingInputs, [{

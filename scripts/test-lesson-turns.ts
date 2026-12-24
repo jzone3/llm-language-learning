@@ -99,30 +99,30 @@ test("a lesson is a chat of one-word turns", async (t) => {
   await t.test("each reply gets feedback plus the next question", async () => {
     const { user, quiz } = await plan(0, 1);
     const [newWord, dueWord] = [words[1], words[0]];
-    assert.equal(quiz?.body, `🆕 Guess the meaning:\n${newWord.term}`);
+    assert.equal(quiz?.body, `Guess the meaning:\n${newWord.term}`);
 
     // The guess is not rated: no card, no log, and the streak still counts the reply.
     const reveal = await handleReply(user, "banana");
     assert.equal(reveal.text, [
-      `💡 It means: ${newWord.translation}`, "", `🔁 Scene for ${dueWord.term}.`, "Digo ___.",
+      `It means: ${newWord.translation}`, "", `Scene for ${dueWord.term}.`, "Digo ___.",
     ].join("\n"));
     // The reveal is plain text; the review question that follows is its word's picture.
     assert.deepEqual(reveal.parts.map(({ body, word }) => [body, word?.id]), [
-      [`💡 It means: ${newWord.translation}`, undefined],
-      [`🔁 Scene for ${dueWord.term}.\nDigo ___.`, dueWord.id],
+      [`It means: ${newWord.translation}`, undefined],
+      [`Scene for ${dueWord.term}.\nDigo ___.`, dueWord.id],
     ]);
     assert.equal(await prisma.card.count({ where: { userId: user.id } }), 1);
     assert.equal(await prisma.reviewLog.count({ where: { userId: user.id } }), 0);
 
     // A wrong review gets a hint and a second try without moving on.
     const hint = await handleReply(user, "nope");
-    assert.match(hint.text, /^🤔 Not quite — hint: starts with the same letter/);
+    assert.match(hint.text, /^Not quite — hint: starts with the same letter/);
     const review = await handleReply(user, dueWord.term);
-    assert.equal(review.text, `✅ Correct!\n\n🗣️ And how do you say "${newWord.translation}"?`);
+    assert.equal(review.text, `✅ Correct!\n\nAnd how do you say "${newWord.translation}"?`);
     assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: quiz!.id } })).answered, false);
 
     const recall = await handleReply(user, "nope");
-    assert.equal(recall.text, `❌ It's: ${newWord.term}\n\n👋 Done — see you tomorrow!`);
+    assert.equal(recall.text, `❌ It's: ${newWord.term}\n\nDone — see you tomorrow!`);
     assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: quiz!.id } })).answered, true);
 
     const logs = await prisma.reviewLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
@@ -150,16 +150,16 @@ test("a lesson is a chat of one-word turns", async (t) => {
     const user = await prisma.user.update({ where: { id: (await learner(0, 2)).id }, data: { wantsImages: true } });
 
     const quiz = await sendLesson(user, { includeNewWords: false });
-    assert.equal(quiz?.body, `🔁 Scene for ${first.term}.\nDigo ___.`);
+    assert.equal(quiz?.body, `Scene for ${first.term}.\nDigo ___.`);
     assert.match(quiz?.mediaUrl ?? "", /\/word-images\/sketch-v2\//, "the question is the picture's caption");
 
     const next = await handleReply(user, first.term);
     assert.deepEqual(next.parts.map(({ body, word }) => [body, word?.id]), [
       ["✅ Correct!", undefined],
-      [`🔁 Scene for ${second.term}.\nDigo ___.`, second.id],
+      [`Scene for ${second.term}.\nDigo ___.`, second.id],
     ]);
     const last = await handleReply(user, second.term);
-    assert.deepEqual(last.parts, [{ body: "✅ Correct!\n\n👋 Done — see you tomorrow!", word: null }], "no picture, one message");
+    assert.deepEqual(last.parts, [{ body: "✅ Correct!\n\nDone — see you tomorrow!", word: null }], "no picture, one message");
   });
 
   await t.test("a recalled new word comes back the next day", async () => {
@@ -168,7 +168,7 @@ test("a lesson is a chat of one-word turns", async (t) => {
     await handleReply(user, "x");
     await handleReply(user, words[0].term);
     const done = await handleReply(user, words[1].term);
-    assert.match(done.text, /^✅ Correct!\n\n(👋 Done|🔥 \d+-day streak) — see you tomorrow!$/);
+    assert.match(done.text, /^✅ Correct!\n\n(Done|\d+-day streak) — see you tomorrow!$/);
     const logs = await prisma.reviewLog.findMany({ where: { userId: user.id } });
     assert.deepEqual(logs.map(({ kind, rating }) => ({ kind, rating })), [{ kind: "recall", rating: 3 }, { kind: "recall", rating: 3 }]);
     for (const log of logs) assert.ok(Math.abs(log.scheduledDays - 1) < 0.01, `scheduled ${log.scheduledDays}d`);

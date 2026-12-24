@@ -111,10 +111,10 @@ export function nextStreak(streak: number, lastAnsweredAt: Date | null, timezone
 export function formatTurn(item: QuizItem, word?: Word | null): string[] {
   if (item.type === "review") {
     if (item.attempts === undefined) return [item.prompt];
-    return [`🔁 ${item.prompt}`, ...(item.reading ? [item.reading] : [])];
+    return [item.prompt, ...(item.reading ? [item.reading] : [])];
   }
-  if (item.type === "recall") return [`🗣️ ${item.prompt}`];
-  return ["🆕 Guess the meaning:", ...(word ? termLines(word) : [item.prompt])];
+  if (item.type === "recall") return [item.prompt];
+  return ["Guess the meaning:", ...(word ? termLines(word) : [item.prompt])];
 }
 
 /**
@@ -200,7 +200,7 @@ export async function sendLesson(user: User, opts: { includeNewWords: boolean })
   const [first] = quizItems;
   const quizText = formatTurn(first, first.type === "new" ? newWords[0] : null).join("\n");
   const message = await sendQuiz(user, {
-    body: user.streak >= 2 ? `🔥 ${user.streak}-day streak\n\n${quizText}` : quizText,
+    body: user.streak >= 2 ? `${user.streak}-day streak\n\n${quizText}` : quizText,
     quizText,
     quizItems,
     word: await questionWord(first),
@@ -368,7 +368,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
       });
       if (saved.count === 0) return NOTHING;
       const hint = result.hint?.trim() || "Think about what the sentence is asking for.";
-      return say(`🤔 Not quite — hint: ${hint}`);
+      return say(`Not quite — hint: ${hint}`);
     }
     const firstTry = item.attempts !== 1;
     const rating = !result.correct ? Rating.Again : firstTry ? Rating.Good : Rating.Hard;
@@ -385,7 +385,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
     } else if (item.type === "new") {
       // The guess is an attempt, not evidence of memory: reveal the word and rate nothing.
       const correct = await gradeGuess({ language: user.language, term: word.term, translation: word.translation, userReply: text });
-      block = [correct ? `✅ Yes — ${word.translation}` : `💡 It means: ${word.translation}`];
+      block = [correct ? `✅ Yes — ${word.translation}` : `It means: ${word.translation}`];
     } else {
       const result = await gradeSceneAnswer({
         language: user.language,
@@ -425,7 +425,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
   if (!finalized) return NOTHING;
 
   const nextLines = !nextItem
-    ? [newStreak >= 2 ? `🔥 ${newStreak}-day streak — see you tomorrow!` : "👋 Done — see you tomorrow!"]
+    ? [newStreak >= 2 ? `${newStreak}-day streak — see you tomorrow!` : "Done — see you tomorrow!"]
     : formatTurn(nextItem, nextItem.type === "new" ? await prisma.word.findUnique({ where: { id: nextItem.wordId } }) : null);
   const nextWord = nextItem ? await questionWord(nextItem) : null;
   const feedback = block.join("\n");
