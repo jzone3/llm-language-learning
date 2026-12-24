@@ -54,6 +54,7 @@ export async function sendWhatsAppImage(params: {
   imageUrl: string;
   caption: string;
   kind: string;
+  quizItems?: QuizItem[];
 }) {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
@@ -80,6 +81,7 @@ export async function sendWhatsAppImage(params: {
       kind: params.kind,
       body: params.caption,
       mediaUrl: params.imageUrl,
+      quizItems: params.quizItems ? JSON.stringify(params.quizItems) : null,
     },
   });
 }

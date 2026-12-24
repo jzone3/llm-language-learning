@@ -3,7 +3,8 @@ import OpenAI, { toFile } from "openai";
 import { put } from "@vercel/blob";
 import type { User, Word } from "@prisma/client";
 import { prisma } from "./db";
-import { sendWhatsAppImage } from "./whatsapp";
+import type { QuizItem } from "./engine";
+import { sendWhatsApp, sendWhatsAppImage } from "./whatsapp";
 import { IMAGE_HINTS } from "./image-hints";
 import { siteUrl } from "./site";
 import BUNDLED_IMAGES from "./word-image-set.json";
@@ -328,43 +329,28 @@ export async function storeWordImage(word: Pick<Word, "translation" | "kind">, {
   return blob.url;
 }
 
-/** One field per line: mixing RTL script with Latin on one line scrambles WhatsApp rendering. */
-export function wordImageCaption(word: Pick<Word, "term" | "transliteration" | "translation">): string {
-  return [word.term, word.transliteration, word.translation].filter((s): s is string => Boolean(s)).join("\n");
+/** Whether this learner gets pictures: the env kill-switch and their own setting. */
+export function picturesOn(user: Pick<User, "wantsImages">): boolean {
+  return wordImagesEnabled() && user.wantsImages;
 }
 
 /**
- * Send a generated picture for each new word in today's lesson. Images are
- * generated in parallel; every failure is logged and swallowed so the text
- * lesson (already sent) is never affected.
+ * Send a lesson message as the caption of its word's picture, so the picture
+ * arrives with the text it illustrates. Plain text when there is no word,
+ * pictures are off, or the picture can't be drawn or sent.
  */
-export async function sendNewWordImages(user: User, words: Word[]): Promise<void> {
-  if (!wordImagesEnabled() || !user.wantsImages || words.length === 0) return;
-
-  const urls = await Promise.all(
-    words.map(async (w) => {
-      try {
-        return await getOrCreateWordImageUrl(w);
-      } catch (err) {
-        console.error(`word image generation failed for word ${w.id} (${w.term})`, err);
-        return null;
-      }
-    })
-  );
-
-  for (let i = 0; i < words.length; i++) {
-    const imageUrl = urls[i];
-    if (!imageUrl) continue;
+export async function sendWithPicture(
+  user: Pick<User, "id" | "phone" | "wantsImages">,
+  word: Word | null | undefined,
+  message: { body: string; kind: string; quizItems?: QuizItem[] }
+) {
+  if (word && picturesOn(user)) {
     try {
-      await sendWhatsAppImage({
-        userId: user.id,
-        to: user.phone,
-        imageUrl,
-        caption: wordImageCaption(words[i]),
-        kind: "word_image",
-      });
+      const imageUrl = await getOrCreateWordImageUrl(word);
+      return await sendWhatsAppImage({ userId: user.id, to: user.phone, imageUrl, caption: message.body, kind: message.kind, quizItems: message.quizItems });
     } catch (err) {
-      console.error(`word image send failed for user ${user.id}, word ${words[i].id}`, err);
+      console.error(`word picture failed for user ${user.id}, word ${word.id} (${word.term}); sending text only`, err);
     }
   }
+  return sendWhatsApp({ userId: user.id, to: user.phone, ...message });
 }

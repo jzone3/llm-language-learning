@@ -106,7 +106,11 @@ test("a lesson is a chat of one-word turns", async (t) => {
     assert.equal(reveal.text, [
       `💡 It means: ${newWord.translation}`, "", `🔁 Scene for ${dueWord.term}.`, "Digo ___.",
     ].join("\n"));
-    assert.deepEqual(reveal.revealedWords.map(({ id }) => id), [newWord.id]);
+    // The reveal is plain text; the review question that follows is its word's picture.
+    assert.deepEqual(reveal.parts.map(({ body, word }) => [body, word?.id]), [
+      [`💡 It means: ${newWord.translation}`, undefined],
+      [`🔁 Scene for ${dueWord.term}.\nDigo ___.`, dueWord.id],
+    ]);
     assert.equal(await prisma.card.count({ where: { userId: user.id } }), 1);
     assert.equal(await prisma.reviewLog.count({ where: { userId: user.id } }), 0);
 
@@ -132,6 +136,30 @@ test("a lesson is a chat of one-word turns", async (t) => {
     assert.ok(Math.abs(logs[1].scheduledDays - 1) < 0.01);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).streak, 1);
     assert.match((await handleReply(user, "hola")).text, /No quiz pending/);
+  });
+
+  await t.test("a review question is sent as its word's picture", async () => {
+    const [first, second] = words;
+    // A stored picture, so nothing has to be drawn (a bundled one wins over it).
+    const stored = "https://blob.test/word-images/sketch-v2/stored.jpg";
+    for (const word of [first, second]) {
+      if (word.imageUrl) continue;
+      await prisma.word.update({ where: { id: word.id }, data: { imageUrl: stored } });
+      t.after(() => prisma.word.update({ where: { id: word.id }, data: { imageUrl: null } }));
+    }
+    const user = await prisma.user.update({ where: { id: (await learner(0, 2)).id }, data: { wantsImages: true } });
+
+    const quiz = await sendLesson(user, { includeNewWords: false });
+    assert.equal(quiz?.body, `🔁 Scene for ${first.term}.\nDigo ___.`);
+    assert.match(quiz?.mediaUrl ?? "", /\/word-images\/sketch-v2\//, "the question is the picture's caption");
+
+    const next = await handleReply(user, first.term);
+    assert.deepEqual(next.parts.map(({ body, word }) => [body, word?.id]), [
+      ["✅ Correct!", undefined],
+      [`🔁 Scene for ${second.term}.\nDigo ___.`, second.id],
+    ]);
+    const last = await handleReply(user, second.term);
+    assert.deepEqual(last.parts, [{ body: "✅ Correct!\n\n👋 Done — see you tomorrow!", word: null }], "no picture, one message");
   });
 
   await t.test("a recalled new word comes back the next day", async () => {

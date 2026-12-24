@@ -1,12 +1,12 @@
-import { NextRequest, after } from "next/server";
+import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { findPendingQuiz, handleReply, parseQuizItems } from "@/lib/engine";
-import { sendNewWordImages } from "@/lib/images";
+import { picturesOn, sendWithPicture } from "@/lib/images";
 import { sendWhatsApp, fetchWhatsAppMedia, validateWebhookSignature } from "@/lib/whatsapp";
 import { transcribeAudio, transcriptionPrompt } from "@/lib/llm";
 
-// Image generation for revealed words runs after the 200 (see `after`) and needs headroom.
+// Drawing a question's picture when none is stored yet needs headroom.
 export const maxDuration = 60;
 
 /** Meta webhook verification handshake. */
@@ -141,13 +141,17 @@ async function handleInbound(message: InboundMessage) {
   }
   if (user.optedOut) return;
 
-  const { text: feedback, revealedWords } = await handleReply(user, body);
+  const { text: feedback, parts } = await handleReply(user, body);
   if (!feedback) return; // quiz claimed concurrently by another reply
-  const delivered = await reply(user.id, phone, feedback);
-  // A picture of the meaning would give away the guess-first question, so the
-  // illustration accompanies the reveal. Deferred past the response so Meta
-  // gets its 200 quickly and doesn't retry the webhook.
-  if (delivered && revealedWords.length > 0) after(() => sendNewWordImages(user, revealedWords));
+  // A question with a picture is its own message, after the feedback. Sent in
+  // order here, not deferred, so the picture can never land after the answer.
+  for (const part of picturesOn(user) ? parts : [{ body: feedback, word: null }]) {
+    try {
+      await sendWithPicture(user, part.word, { body: part.body, kind: "other" });
+    } catch (err) {
+      console.error("webhook reply send failed", err);
+    }
+  }
 }
 
 async function reply(userId: string, to: string, body: string): Promise<boolean> {

@@ -110,12 +110,27 @@ export default function Home() {
                   hi?
                 </Bubble>
                 <Bubble from="them" time="8:04 AM">
-                  ✅ Yes — hello / peace{"\n\n"}
+                  ✅ Yes — hello / peace
+                </Bubble>
+                <Bubble from="them" time="8:04 AM">
+                  <Image
+                    src="/word-images/sketch-v2/thank-you-844347e54f.jpg"
+                    alt="Pencil sketch for thank you"
+                    width={176}
+                    height={176}
+                    className="mb-2 rounded-lg"
+                  />
                   🔁 The barista hands you your coffee.{"\n"}
                   <Hebrew>___ רבה!</Hebrew>
                   ___ raba!
                 </Bubble>
-                <Bubble from="them" time="8:04 AM">
+                <Bubble from="you" time="8:05 AM">
+                  toda
+                </Bubble>
+                <Bubble from="them" time="8:05 AM">
+                  ✅ Correct!
+                </Bubble>
+                <Bubble from="them" time="8:05 AM">
                   <Image
                     src="/word-images/sketch-v2/hello-2cf24dba5f.jpg"
                     alt="Pencil sketch of a person waving hello at an open door"
@@ -123,15 +138,6 @@ export default function Home() {
                     height={176}
                     className="mb-2 rounded-lg"
                   />
-                  <Hebrew>שלום</Hebrew>
-                  shalom{"\n"}
-                  hello / peace
-                </Bubble>
-                <Bubble from="you" time="8:05 AM">
-                  toda
-                </Bubble>
-                <Bubble from="them" time="8:05 AM">
-                  ✅ Correct!{"\n\n"}
                   🗣️ And how do you say &quot;hello / peace&quot;?
                 </Bubble>
                 <Bubble from="you" time="8:05 AM">

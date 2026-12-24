@@ -1,4 +1,4 @@
-// Smoke test: lesson chat (guess, reveal, recall) + image-at-reveal, with Graph API stubbed.
+// Smoke test: lesson chat (guess, reveal, recall) + pictures in the questions, with Graph API stubbed.
 // Run: npx tsx --env-file=.env scripts/smoke-quiz-images.ts
 const sent: { url: string; body: unknown }[] = [];
 const realFetch = globalThis.fetch;
@@ -17,7 +17,7 @@ process.env.WHATSAPP_PHONE_NUMBER_ID ??= "123";
 async function main() {
   const { prisma } = await import("../src/lib/db");
   const { sendLesson, handleReply } = await import("../src/lib/engine");
-  const { sendNewWordImages } = await import("../src/lib/images");
+  const { sendWithPicture } = await import("../src/lib/images");
 
   const phone = "+15550009999";
   await prisma.message.deleteMany({ where: { user: { phone } } });
@@ -40,8 +40,8 @@ async function main() {
   for (let turn = 0; turn < items.length; turn++) {
     const result = await handleReply(user, "idk");
     console.log(`--- feedback ${turn + 1} ---\n` + result.text);
-    console.log("revealedWords:", result.revealedWords.map((w) => w.term));
-    await sendNewWordImages(user, result.revealedWords);
+    console.log("pictures:", result.parts.map((part) => part.word?.term ?? "-"));
+    for (const part of result.parts) await sendWithPicture(user, part.word, { body: part.body, kind: "other" });
   }
 
   const imageSends = sent.filter((s) => (s.body as { type?: string })?.type === "image");
@@ -51,7 +51,9 @@ async function main() {
   const cards = await prisma.card.count({ where: { userId: user.id } });
   console.log("cards created:", cards, "(expected", newItems.length + ")");
 
-  if (imageSends.length !== newItems.length) throw new Error("image count mismatch");
+  // Every question after the first that asks for a word (review or recall) is a picture.
+  const pictured = items.slice(1).filter((i) => i.type !== "new").length;
+  if (imageSends.length !== pictured) throw new Error(`image count mismatch: ${imageSends.length} sent, ${pictured} expected`);
   if (cards !== newItems.length) throw new Error("card count mismatch");
   await prisma.$disconnect();
 }
