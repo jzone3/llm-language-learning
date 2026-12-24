@@ -118,7 +118,7 @@ test("a lesson is a chat of one-word turns", async (t) => {
     const hint = await handleReply(user, "nope");
     assert.match(hint.text, /^Not quite — hint: starts with the same letter/);
     const review = await handleReply(user, dueWord.term);
-    assert.equal(review.text, `✅ Correct!\n\nAnd how do you say "${newWord.translation}"?`);
+    assert.equal(review.text, `✅\n\nAnd how do you say "${newWord.translation}"?`);
     assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: quiz!.id } })).answered, false);
 
     const recall = await handleReply(user, "nope");
@@ -155,11 +155,11 @@ test("a lesson is a chat of one-word turns", async (t) => {
 
     const next = await handleReply(user, first.term);
     assert.deepEqual(next.parts.map(({ body, word }) => [body, word?.id]), [
-      ["✅ Correct!", undefined],
+      ["✅", undefined],
       [`Scene for ${second.term}.\nDigo ___.`, second.id],
     ]);
     const last = await handleReply(user, second.term);
-    assert.deepEqual(last.parts, [{ body: "✅ Correct!\n\nDone — see you tomorrow!", word: null }], "no picture, one message");
+    assert.deepEqual(last.parts, [{ body: "✅\n\nDone — see you tomorrow!", word: null }], "no picture, one message");
   });
 
   await t.test("a recalled new word comes back the next day", async () => {
@@ -168,7 +168,7 @@ test("a lesson is a chat of one-word turns", async (t) => {
     await handleReply(user, "x");
     await handleReply(user, words[0].term);
     const done = await handleReply(user, words[1].term);
-    assert.match(done.text, /^✅ Correct!\n\n(Done|\d+-day streak) — see you tomorrow!$/);
+    assert.match(done.text, /^✅\n\n(Done|\d+-day streak) — see you tomorrow!$/);
     const logs = await prisma.reviewLog.findMany({ where: { userId: user.id } });
     assert.deepEqual(logs.map(({ kind, rating }) => ({ kind, rating })), [{ kind: "recall", rating: 3 }, { kind: "recall", rating: 3 }]);
     for (const log of logs) assert.ok(Math.abs(log.scheduledDays - 1) < 0.01, `scheduled ${log.scheduledDays}d`);

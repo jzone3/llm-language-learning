@@ -347,7 +347,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
   const writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
   // A right answer needs no echo; a wrong one shows the word.
   const answerLines = (correct: boolean, term: string, transliteration: string | null | undefined, answer: string) =>
-    correct ? ["✅ Correct!"] : rtl ? ["❌ It's:", term, ...(transliteration ? [transliteration] : [])] : [`❌ It's: ${answer}`];
+    correct ? ["✅"] : rtl ? ["❌ It's:", term, ...(transliteration ? [transliteration] : [])] : [`❌ It's: ${answer}`];
 
   if (item.type === "review") {
     const card = await prisma.card.findUnique({ where: { id: item.cardId }, include: { word: true } });
@@ -385,7 +385,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
     } else if (item.type === "new") {
       // The guess is an attempt, not evidence of memory: reveal the word and rate nothing.
       const correct = await gradeGuess({ language: user.language, term: word.term, translation: word.translation, userReply: text });
-      block = [correct ? `✅ Yes — ${word.translation}` : `It means: ${word.translation}`];
+      block = [correct ? `✅ ${word.translation}` : `It means: ${word.translation}`];
     } else {
       const result = await gradeSceneAnswer({
         language: user.language,

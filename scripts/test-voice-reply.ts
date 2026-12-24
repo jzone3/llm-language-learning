@@ -622,14 +622,14 @@ async function main() {
       {
         name: "lesson-3-review-retry",
         speech: { kind: "tts", text: "תודה, תודה.", voice: "onyx" },
-        reply: /^✅ Correct!/,
+        reply: /^✅(\n|$)/,
         next: /\n\nAnd how do you say ".+"\?$/,
         answered: false,
       },
       {
         name: "lesson-4-recall",
         speech: { kind: "tts", text: `${newWord.term}, ${newWord.term}.`, voice: "onyx" },
-        reply: /^✅ Correct!/,
+        reply: /^✅(\n|$)/,
         next: /\n\n(Done|\d+-day streak) — see you tomorrow!$/,
         answered: true,
       },

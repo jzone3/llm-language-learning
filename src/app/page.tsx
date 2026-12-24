@@ -132,7 +132,7 @@ export default function Home() {
                   hi?
                 </Bubble>
                 <Bubble from="them" time="8:04 AM">
-                  ✅ Yes — hello / peace
+                  ✅ hello / peace
                 </Bubble>
                 <Bubble from="them" time="8:04 AM">
                   <Image
@@ -150,7 +150,7 @@ export default function Home() {
                   <VoiceNote said="toda" length="0:02" />
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
-                  ✅ Correct!
+                  ✅
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
                   <Image
@@ -166,7 +166,7 @@ export default function Home() {
                   <VoiceNote said="shalom" length="0:02" />
                 </Bubble>
                 <Bubble from="them" time="8:05 AM">
-                  ✅ Correct!{"\n\n"}
+                  ✅{"\n\n"}
                   6-day streak — see you tomorrow!
                 </Bubble>
               </ol>
