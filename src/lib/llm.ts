@@ -90,6 +90,7 @@ export function transcriptionPrompt(language: string, items: QuizItem[]): string
 
 /** Unprompted, this model returns "" for silence/background noise, where whisper-1 invents "Thank you for watching". */
 const SPEECH_GATE_MODEL = "gpt-4o-mini-transcribe";
+const FALLBACK_MODEL = "gpt-4o-transcribe";
 
 /**
  * Transcribe a voice-note reply (WhatsApp/MMS audio). No `language` is forced —
@@ -97,8 +98,19 @@ const SPEECH_GATE_MODEL = "gpt-4o-mini-transcribe";
  * `transcriptionPrompt`) biases Whisper toward the expected answers. Because a
  * prompted Whisper hallucinates (or echoes the prompt) on non-speech audio, the
  * clip is gated in parallel by an unprompted pass: returns "" when nothing was said.
+ *
+ * On a one-word clip under about half a second the prompted Whisper often
+ * returns nothing or a stock caption ("Learn English for free www.engvid.com").
+ * Such a transcript is retried with `fallbackPrompt`, which must not contain the
+ * expected answer: gpt-4o-transcribe repeats an answer it is prompted with, even
+ * when the learner said another word.
  */
-export async function transcribeAudio(audio: ArrayBuffer, contentType: string, prompt?: string): Promise<string> {
+export async function transcribeAudio(
+  audio: ArrayBuffer,
+  contentType: string,
+  prompt?: string,
+  fallbackPrompt?: string
+): Promise<string> {
   const ext = contentType.includes("ogg") ? "ogg" : contentType.includes("mp4") ? "mp4" : contentType.includes("wav") ? "wav" : "mp3";
   const file = new File([audio], `reply.${ext}`, { type: contentType });
   const transcribe = async (model: string, p?: string) =>
@@ -107,7 +119,16 @@ export async function transcribeAudio(audio: ArrayBuffer, contentType: string, p
     transcribe(SPEECH_GATE_MODEL),
     transcribe(process.env.OPENAI_TRANSCRIBE_MODEL ?? "whisper-1", prompt),
   ]);
-  return heard ? text : "";
+  if (!heard) return "";
+  // The unprompted pass heard the same clip, so a transcript several times its length was not said.
+  const invented = !text || text.length > 3 * Math.max(heard.length, 4) + 12;
+  if (!invented || !fallbackPrompt) return text;
+  try {
+    return (await transcribe(FALLBACK_MODEL, fallbackPrompt)) || heard;
+  } catch (err) {
+    console.error("fallback transcription failed", err);
+    return text || heard;
+  }
 }
 
 export type GradedAnswer = { correct: boolean; feedback: string };

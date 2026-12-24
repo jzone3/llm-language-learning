@@ -113,7 +113,7 @@ async function handleInbound(message: InboundMessage) {
     try {
       const [media, pending] = await Promise.all([fetchWhatsAppMedia(message.audio.id), findPendingQuiz(user.id)]);
       const prompt = pending?.quizItems ? transcriptionPrompt(user.language, parseQuizItems(pending.quizItems)) : undefined;
-      body = await transcribeAudio(media.data, media.contentType, prompt);
+      body = await transcribeAudio(media.data, media.contentType, prompt, prompt && transcriptionPrompt(user.language, []));
       await prisma.message.update({ where: { id: inbound.id }, data: { body } });
     } catch (err) {
       console.error("voice transcription failed", err);
