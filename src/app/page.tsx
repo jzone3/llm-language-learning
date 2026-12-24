@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { SignupForm } from "@/components/SignupForm";
 import { SITE_NAME } from "@/lib/site";
 
@@ -6,7 +7,7 @@ const FEATURES = [
   { icon: "🎙️", text: "Answer by text or voice note. Grading is lenient about typos, accents, and transliteration." },
   {
     icon: "🧠",
-    text: "The feedback does the teaching: after every answer you get the word, how to say it, and an example sentence.",
+    text: "Every reply is a line or two: the answer, then the next question. Glance, answer in a word, get on with your day.",
   },
   { icon: "🔁", text: "Spaced repetition (FSRS) brings each word back right before you'd forget it." },
   {
@@ -47,6 +48,28 @@ function Bubble({
         <p className="mt-1 text-right text-[11px] text-neutral-600">{time}</p>
       </div>
     </li>
+  );
+}
+
+const WAVE = [5, 9, 14, 8, 16, 11, 6, 13, 18, 10, 7, 12, 15, 9, 5, 8, 12, 6];
+
+/** A learner reply sent as a WhatsApp voice note; `said` is what they say. */
+function VoiceNote({ said, length }: { said: string; length: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="sr-only">Voice note: {said}</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6 shrink-0 fill-neutral-600">
+        <path d="M8 5v14l11-7z" />
+      </svg>
+      <span aria-hidden="true" className="flex h-5 items-center gap-[2px]">
+        {WAVE.map((h, i) => (
+          <span key={i} className="w-[3px] rounded-full bg-neutral-500" style={{ height: h }} />
+        ))}
+      </span>
+      <span aria-hidden="true" className="text-[11px] text-neutral-600">
+        {length}
+      </span>
+    </span>
   );
 }
 
@@ -95,32 +118,56 @@ export default function Home() {
                 What a day looks like
               </h2>
               <p className="mt-2 text-neutral-600">
-                A real exchange for a Hebrew learner on day 6. The quiz is only questions; the reply
-                is where you learn.
+                A real exchange for a Hebrew learner on day 6. One short question at a time: you answer in
+                a word, by text or voice note, and the reply gives the answer and the next one.
               </p>
               <ol className="mt-6 flex flex-col gap-3 rounded-2xl border border-neutral-200 bg-[#efeae2] p-4 font-mono text-sm">
                 <Bubble from="them" time="8:00 AM">
-                  🔥 5-day streak{"\n\n"}
-                  1. &quot;thank you&quot; in Hebrew?{"\n"}
-                  2. New — guess the meaning:{"\n"}
+                  5-day streak{"\n\n"}
+                  Guess the meaning:{"\n"}
                   <Hebrew>שלום</Hebrew>
-                  shalom{"\n"}
-                  a) hello / peace&nbsp;&nbsp;b) bread&nbsp;&nbsp;c) water{"\n\n"}
-                  Reply with your answers (text or voice note).
+                  shalom
                 </Bubble>
                 <Bubble from="you" time="8:04 AM">
-                  toda, a
+                  hi?
                 </Bubble>
                 <Bubble from="them" time="8:04 AM">
-                  2/2 🎉{"\n\n"}
-                  1. ✓{"\n"}
-                  <Hebrew>תודה</Hebrew>
-                  toda{"\n\n"}
-                  2. ✓{"\n"}
-                  <Hebrew>שלום</Hebrew>
-                  shalom{"\n"}= hello / peace{"\n"}
-                  <Hebrew>שלום, מה שלומך היום?</Hebrew>
-                  Hello, how are you today?
+                  ✅ hello / peace
+                </Bubble>
+                <Bubble from="them" time="8:04 AM">
+                  <Image
+                    src="/word-images/sketch-v2/thank-you-844347e54f.jpg"
+                    alt="Pencil sketch for thank you"
+                    width={176}
+                    height={176}
+                    className="mb-2 rounded-lg"
+                  />
+                  The barista hands you your coffee.{"\n"}
+                  <Hebrew>___ רבה!</Hebrew>
+                  ___ raba!
+                </Bubble>
+                <Bubble from="you" time="8:05 AM">
+                  <VoiceNote said="toda" length="0:02" />
+                </Bubble>
+                <Bubble from="them" time="8:05 AM">
+                  ✅
+                </Bubble>
+                <Bubble from="them" time="8:05 AM">
+                  <Image
+                    src="/word-images/sketch-v2/hello-2cf24dba5f.jpg"
+                    alt="Pencil sketch of a person waving hello at an open door"
+                    width={176}
+                    height={176}
+                    className="mb-2 rounded-lg"
+                  />
+                  And how do you say &quot;hello / peace&quot;?
+                </Bubble>
+                <Bubble from="you" time="8:05 AM">
+                  <VoiceNote said="shalom" length="0:02" />
+                </Bubble>
+                <Bubble from="them" time="8:05 AM">
+                  ✅{"\n\n"}
+                  6-day streak — see you tomorrow!
                 </Bubble>
               </ol>
             </section>

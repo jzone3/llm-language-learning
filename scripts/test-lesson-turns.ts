@@ -99,15 +99,18 @@ test("a lesson is a chat of one-word turns", async (t) => {
   await t.test("each reply gets feedback plus the next question", async () => {
     const { user, quiz } = await plan(0, 1);
     const [newWord, dueWord] = [words[1], words[0]];
-    assert.equal(quiz?.body, `New word — guess what it means:\n${newWord.term}`);
+    assert.equal(quiz?.body, `Guess the meaning:\n${newWord.term}`);
 
     // The guess is not rated: no card, no log, and the streak still counts the reply.
     const reveal = await handleReply(user, "banana");
     assert.equal(reveal.text, [
-      `Good try — it's: ${newWord.term}`, `= ${newWord.translation}`, "Una frase.", "A sentence.", "",
-      `Scene for ${dueWord.term}.`, "Digo ___.", "Reply with just the missing word or phrase.",
+      `It means: ${newWord.translation}`, "", `Scene for ${dueWord.term}.`, "Digo ___.",
     ].join("\n"));
-    assert.deepEqual(reveal.revealedWords.map(({ id }) => id), [newWord.id]);
+    // The reveal is plain text; the review question that follows is its word's picture.
+    assert.deepEqual(reveal.parts.map(({ body, word }) => [body, word?.id]), [
+      [`It means: ${newWord.translation}`, undefined],
+      [`Scene for ${dueWord.term}.\nDigo ___.`, dueWord.id],
+    ]);
     assert.equal(await prisma.card.count({ where: { userId: user.id } }), 1);
     assert.equal(await prisma.reviewLog.count({ where: { userId: user.id } }), 0);
 
@@ -115,11 +118,11 @@ test("a lesson is a chat of one-word turns", async (t) => {
     const hint = await handleReply(user, "nope");
     assert.match(hint.text, /^Not quite — hint: starts with the same letter/);
     const review = await handleReply(user, dueWord.term);
-    assert.equal(review.text, `✓ Correct! ${dueWord.term}\n\nAnd how do you say "${newWord.translation}"?`);
+    assert.equal(review.text, `✅\n\nAnd how do you say "${newWord.translation}"?`);
     assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: quiz!.id } })).answered, false);
 
     const recall = await handleReply(user, "nope");
-    assert.equal(recall.text, `✗ Not quite. ${newWord.term}\n\nThat's it for today — see you tomorrow! 👋`);
+    assert.equal(recall.text, `❌ It's: ${newWord.term}\n\nDone — see you tomorrow!`);
     assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: quiz!.id } })).answered, true);
 
     const logs = await prisma.reviewLog.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
@@ -135,13 +138,37 @@ test("a lesson is a chat of one-word turns", async (t) => {
     assert.match((await handleReply(user, "hola")).text, /No quiz pending/);
   });
 
+  await t.test("a review question is sent as its word's picture", async () => {
+    const [first, second] = words;
+    // A stored picture, so nothing has to be drawn (a bundled one wins over it).
+    const stored = "https://blob.test/word-images/sketch-v2/stored.jpg";
+    for (const word of [first, second]) {
+      if (word.imageUrl) continue;
+      await prisma.word.update({ where: { id: word.id }, data: { imageUrl: stored } });
+      t.after(() => prisma.word.update({ where: { id: word.id }, data: { imageUrl: null } }));
+    }
+    const user = await prisma.user.update({ where: { id: (await learner(0, 2)).id }, data: { wantsImages: true } });
+
+    const quiz = await sendLesson(user, { includeNewWords: false });
+    assert.equal(quiz?.body, `Scene for ${first.term}.\nDigo ___.`);
+    assert.match(quiz?.mediaUrl ?? "", /\/word-images\/sketch-v2\//, "the question is the picture's caption");
+
+    const next = await handleReply(user, first.term);
+    assert.deepEqual(next.parts.map(({ body, word }) => [body, word?.id]), [
+      ["✅", undefined],
+      [`Scene for ${second.term}.\nDigo ___.`, second.id],
+    ]);
+    const last = await handleReply(user, second.term);
+    assert.deepEqual(last.parts, [{ body: "✅\n\nDone — see you tomorrow!", word: null }], "no picture, one message");
+  });
+
   await t.test("a recalled new word comes back the next day", async () => {
     const { user } = await plan(0, 0);
     await handleReply(user, "x");
     await handleReply(user, "x");
     await handleReply(user, words[0].term);
     const done = await handleReply(user, words[1].term);
-    assert.match(done.text, /^✓ Correct! .*\n\nThat's it for today/);
+    assert.match(done.text, /^✅\n\n(Done|\d+-day streak) — see you tomorrow!$/);
     const logs = await prisma.reviewLog.findMany({ where: { userId: user.id } });
     assert.deepEqual(logs.map(({ kind, rating }) => ({ kind, rating })), [{ kind: "recall", rating: 3 }, { kind: "recall", rating: 3 }]);
     for (const log of logs) assert.ok(Math.abs(log.scheduledDays - 1) < 0.01, `scheduled ${log.scheduledDays}d`);

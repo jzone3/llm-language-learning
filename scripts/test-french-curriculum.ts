@@ -76,14 +76,13 @@ async function main() {
     assert.ok(pending?.quizItems);
     const [item] = parseQuizItems(pending.quizItems);
     assert.ok(item.type === "new");
+    assert.deepEqual(await generateSentence("fr", please.term, please.translation), { sentence: "S'il vous plaît, attendez ici.", sentence_en: "Please wait here." });
     const reply = await handleReply(user, "please");
     assert.match(reply.text, /please \(formal or plural\)/);
-    assert.match(reply.text, /S'il vous plaît, attendez ici\./);
-    assert.match(reply.text, /Please wait here\./);
     assert.match(reply.text, /And how do you say "please \(formal or plural\)"\?$/);
     assert.equal(await prisma.card.count({ where: { userId, wordId: please.id } }), 0, "the guess is not rated");
     const recall = await handleReply(user, "s'il vous plaît");
-    assert.match(recall.text, /^✓ Correct! s'il vous plaît\n\nThat's it for today/);
+    assert.match(recall.text, /^✅\n\nDone — see you tomorrow!$/);
     assert.equal(await prisma.card.count({ where: { userId, wordId: please.id } }), 1);
     assert.equal(await prisma.reviewLog.count({ where: { userId, kind: "recall", rating: 3 } }), 1);
     assert.match(requests[0].system, /idiomatic everyday French.*glossed senses.*register/);

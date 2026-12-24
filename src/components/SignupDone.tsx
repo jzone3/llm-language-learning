@@ -70,12 +70,12 @@ export function SignupDone({ summary, returning }: { summary: PlacementSummary; 
     {
       icon: "☀️",
       title: "One quiz every morning",
-      body: `${morning}: a short numbered quiz — up to 4 words due for review, plus a couple of new words to guess from a/b/c choices.`,
+      body: `${morning}: a short chat, one question at a time — a few words due for review, plus a new word or two to guess and then recall.`,
     },
     {
       icon: "💬",
       title: "Reply by text or voice note",
-      body: "Graded instantly and leniently — typos, missing accents, transliterations, and close synonyms all count. The feedback is the study material: each word with its transliteration and an example sentence.",
+      body: "Graded instantly and leniently — typos, missing accents, transliterations, and close synonyms all count. Each reply is a line or two: the answer, then the next question.",
     },
     {
       icon: "🔁",
