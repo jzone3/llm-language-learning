@@ -10,10 +10,10 @@ Follow this top to bottom. Every step says which page to open, what to click, wh
 | Number | `+1 555-661-4386` (Meta test number) | a number you own |
 | Token | temporary 24h user token from *API Setup* | permanent System User token |
 | Recipients | 5-number allow list | anyone who opted in (250 unique users / 24h until verified) |
-| Morning quiz | free-form text | approved UTILITY template (`WHATSAPP_QUIZ_TEMPLATE`) |
+| Morning message | free-form text | approved UTILITY template (`WHATSAPP_REMINDER_TEMPLATE` or `WHATSAPP_QUIZ_TEMPLATE`, see 4.7) |
 | Webhook | ngrok / dev URL | `https://vocabtext-jaredzoneraich-7255s-projects.vercel.app/api/whatsapp/webhook` |
 
-**What changes in the app**: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and (new) `WHATSAPP_QUIZ_TEMPLATE` (+ optional `WHATSAPP_QUIZ_TEMPLATE_LANG`). `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` stay the same because the Meta *app* does not change. Nothing else in the codebase needs to change.
+**What changes in the app**: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and (new) `WHATSAPP_REMINDER_TEMPLATE` or `WHATSAPP_QUIZ_TEMPLATE` (+ the matching optional `_LANG` variable). `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` stay the same because the Meta *app* does not change. Nothing else in the codebase needs to change.
 
 **Order matters.** Steps 1 → 7 are sequential (you can start business verification (2) right after adding the number (1) and do 3–6 while you wait). Budget: an afternoon of clicking plus up to ~2 weeks of waiting on Meta (business verification, template review, display-name review).
 
@@ -193,13 +193,13 @@ Verify: the *Settings* tab now lists the card, and WhatsApp Manager → Overview
 
 ---
 
-## 4. Create the UTILITY template for the daily quiz
+## 4. Create the UTILITY templates for the daily lesson
 
 Docs: [Help Center: create message templates](https://www.facebook.com/business/help/2055875911147364) · [Template components](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components/) · [Utility templates](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/utility-templates/utility-templates/) · [Template categorization](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization/) · [Template review](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-review/) · [Template media](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-media/) · [Template pausing](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-pausing/)
 
-### 4.1 Why the morning quiz needs a template
+### 4.1 Why the morning message needs a template
 
-The cron sends the quiz at 8am local. The learner's last reply was usually to *yesterday's* quiz — 20-plus hours ago — and often longer. Anything sent > 24h after the learner's last message is rejected by the API (error `131047`, "Re-engagement message") unless it's an approved template. Templates are "the only message type that can be sent outside of a customer service window" ([pricing doc](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)). Grading replies, the reveal, and word images are sent right after the learner replies, so they're inside the window and stay free-form.
+A lesson is a chat: one question per message, and each reply gets feedback plus the next question. The cron sends the first message at the learner's send hour. The learner's last reply was usually to *yesterday's* lesson — 20-plus hours ago — and often longer. Anything sent > 24h after the learner's last message is rejected by the API (error `131047`, "Re-engagement message") unless it's an approved template. Templates are "the only message type that can be sent outside of a customer service window" ([pricing doc](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)). Feedback, the following questions, and word pictures are sent right after the learner replies, so they're inside the window and stay free-form. Only the message that opens the day needs a template: either a short reminder (`vocabtext_daily_reminder`) or the first question itself (`vocabtext_daily_quiz`). Section 4.7 says which one the app uses.
 
 ### 4.2 Category rules — how to stay UTILITY
 
@@ -208,7 +208,7 @@ From [template categorization](https://developers.facebook.com/documentation/bus
 1. Non-promotional, no persuasive intent.
 2. Specific to / requested by the user (their account, service, subscription) **or** essential to them.
 
-A daily quiz the learner explicitly subscribed to on the website is a "scheduled service the user requested" — utility. What flips it to **marketing** (Meta re-categorises automatically at review or later in production, and marketing costs several times more):
+A daily lesson the learner explicitly subscribed to on the website is a "scheduled service the user requested" — utility. What flips it to **marketing** (Meta re-categorises automatically at review or later in production, and marketing costs several times more):
 
 - Bodies that are *only* a placeholder or unclear: the doc literally cites `{{1}}` and "Congratulations!" as marketing-by-default. So **wrap the variable in fixed text** that explains what it is.
 - Any upsell / "invite a friend" / "upgrade" / "don't miss" / discount language.
@@ -216,7 +216,7 @@ A daily quiz the learner explicitly subscribed to on the website is a "scheduled
 - Templates that start or end with a parameter ("dangling parameters") are **rejected** ([review doc](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-review/)).
 - Too many variables relative to text; non-sequential `{{n}}`; `#`, `$`, `%` inside braces; duplicate body+footer of an existing template.
 
-Other hard limits ([components doc](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components/)): body ≤ **1024 characters** (including the filled-in variable at send time), text header ≤ 60, footer ≤ 60, button text ≤ 25, name = lowercase letters/digits/underscores ≤ 512. **Parameter values cannot contain newlines, tabs, or 5+ consecutive spaces** — the API rejects the send with "Param text cannot have new-line/tab characters or more than 4 consecutive spaces". This is why `engine.ts` flattens the quiz to one line with ` | ` separators when sending through a template (`templateParamText` in `src/lib/whatsapp.ts`; each former line is wrapped in an invisible Unicode bidi isolate so Hebrew/Arabic terms don't reorder against the Latin text around them). Line breaks in the *fixed* template text are fine. The 1024-char body cap includes the substituted value; with the Draft A wrapper (~170 chars) that leaves ~850 for the quiz — a 4-question quiz is typically 200–400 chars, so this is not a practical constraint unless quiz size is raised.
+Other hard limits ([components doc](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components/)): body ≤ **1024 characters** (including the filled-in variable at send time), text header ≤ 60, footer ≤ 60, button text ≤ 25, name = lowercase letters/digits/underscores ≤ 512. **Parameter values cannot contain newlines, tabs, or 5+ consecutive spaces** — the API rejects the send with "Param text cannot have new-line/tab characters or more than 4 consecutive spaces". This is why `engine.ts` flattens the first question to one line with ` | ` separators when sending through the quiz template (`templateParamText` in `src/lib/whatsapp.ts`; each former line is wrapped in an invisible Unicode bidi isolate so Hebrew/Arabic terms don't reorder against the Latin text around them). Line breaks in the *fixed* template text are fine. The 1024-char body cap includes the substituted value; with the quiz wrapper (~130 chars) that leaves ~890 for the question, and one question is two or three short lines (typically under 150 chars), so this is not a practical constraint.
 
 ### 4.3 Can the template carry an image header? (Yes — details)
 
@@ -228,13 +228,13 @@ Per [template media](https://developers.facebook.com/documentation/business-mess
 - Formats/limits ([media doc](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media)): `image/jpeg` and `image/png`, **≤ 5 MB**, 8-bit RGB/RGBA. No WebP for images (WebP is stickers), no GIF as image. Aspect ratio isn't enforced but wide/landscape (~1.91:1) renders best as a header; square is cropped in the bubble preview.
 - Media header + text body + quick-reply buttons can coexist in one utility template.
 
-**For VocabText**: PR #15 sends the generated word picture *after grading*, at the reveal — inside the 24h window as a plain image message, so **no template image header is needed for the current product**. Draft A below is therefore text-only. Draft B keeps an image header so it's ready if you ever want a picture *with* the morning quiz (e.g. a fixed brand banner, or a picture that doesn't give away the answer). `sendTemplate()` already accepts a header component (`{ type: "header", parameters: [{ type: "image", image: { link } }] }`); wiring an image into the morning send is a deliberate product change, not a config flag.
+**For VocabText**: outside a template, a question is sent as its word's picture with the question as the caption — a plain image message inside the 24h window. `sendQuiz` in `src/lib/engine.ts` sends the quiz template with a body parameter only, so **the current code never sends a template image header**, and a first question sent through the template arrives without its picture. Draft A below is therefore text-only. Draft B keeps an image header for the day the morning send is wired to carry one: `sendTemplate()` already accepts a header component (`{ type: "header", parameters: [{ type: "image", image: { link } }] }`), but passing it is a code change, not a config flag.
 
-### 4.4 Quick-reply buttons for a/b/c?
+### 4.4 Quick-reply buttons?
 
 Allowed: utility templates support up to 10 buttons including **Quick reply** (max 25 chars each) ([utility templates](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/utility-templates/utility-templates/)). A tap comes back as a webhook message with `type: "button"` and `button.payload` / `button.text` ([button webhook reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/button)).
 
-But: a quiz has up to 4 questions, each with its own a/b/c, and buttons are per *message*, not per question; one tap also only answers one thing. And **our webhook currently handles `text` and `audio` only** — a `button` message would be ignored. So: **don't add buttons** to the daily quiz template. Learners type `1. shalom 2. b 3. toda` or send a voice note, which is what the grader expects. (If you later want a single "Skip today" quick reply, that needs a small parser change in `src/app/api/whatsapp/webhook/route.ts`.)
+But: every question is answered with a word the learner produces (a free guess at a new word's meaning, or the missing word of a sentence), so there are no fixed choices to put on buttons. And **our webhook handles `text` and `audio` only** — a `button` message would be ignored. So: **don't add buttons** to either template. Learners type one word or send a voice note, which is what the grader expects. (If you later want a single "Skip today" quick reply, that needs a small parser change in `src/app/api/whatsapp/webhook/route.ts`.)
 
 ### 4.5 Create the template in WhatsApp Manager (click-by-click)
 
@@ -243,15 +243,15 @@ Per the [Help Center article](https://www.facebook.com/business/help/20558759111
 1. WhatsApp Manager → your account → **⋯ → Manage message templates** (or left menu **Account tools → Message templates**; direct: https://business.facebook.com/wa/manage/message-templates/).
 2. **Create template** (top right).
 3. **Category: Utility.** Leave *"Allow category change"* **checked** — if Meta thinks it's marketing it will approve-as-marketing instead of rejecting; you then see the category in the list and can fix wording and resubmit as utility. (If you'd rather be rejected than silently pay marketing rates, uncheck it.)
-4. **Name**: `vocabtext_daily_quiz` (lowercase, digits, underscores). **Language: English** → note the exact code Meta shows (`en` vs `en_US`) — it must match `WHATSAPP_QUIZ_TEMPLATE_LANG` exactly or every send fails with template-not-found. *Continue*.
-5. **Header**: *None* for Draft A; *Media → Image* for Draft B.
+4. **Name**: `vocabtext_daily_reminder` or `vocabtext_daily_quiz`, as in the draft (lowercase, digits, underscores). **Language: English** → note the exact code Meta shows (`en` vs `en_US`) — it must match `WHATSAPP_REMINDER_TEMPLATE_LANG` / `WHATSAPP_QUIZ_TEMPLATE_LANG` exactly or every send fails with template-not-found. *Continue*.
+5. **Header**: *None* for the reminder and Draft A; *Media → Image* for Draft B.
 6. **Body**: paste the body from the draft. Use the `+ Add variable` button (or type `{{1}}`) so Meta registers the variable.
 7. Click **Add sample** (a link/button under the body; it may appear as "Add sample content" or as a *Samples for body content* panel). Paste the sample value from the draft. For Draft B also upload the sample PNG. The preview pane should render the message.
 8. **Footer** (optional): `Reply STOP to pause messages.` — supported, ≤ 60 chars, harmless for utility classification and helps quality (it tells people how to opt out instead of blocking you).
 9. **Buttons**: none.
 10. **Submit** (button may read *Submit for review*).
 
-Verify: template list shows `vocabtext_daily_quiz` with status **In review** → then **Active – Quality pending** (API: `APPROVED`). Approval "can take up to 24 hours" ([review doc](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-review/)); simple utility text templates often approve in minutes. You also get an email and a `message_template_status_update` webhook (not subscribed by our app — that's fine). Rejections show a reason in the list and under Business Support Home → your WABA → *Rejected message templates*; fix and **Edit → Submit** again, or **Appeal**.
+Verify: template list shows the template with status **In review** → then **Active – Quality pending** (API: `APPROVED`). Approval "can take up to 24 hours" ([review doc](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-review/)); simple utility text templates often approve in minutes. You also get an email and a `message_template_status_update` webhook (not subscribed by our app — that's fine). Rejections show a reason in the list and under Business Support Home → your WABA → *Rejected message templates*; fix and **Edit → Submit** again, or **Appeal**.
 
 Alternatively, create it via API (same result; useful for re-creating in another WABA):
 
@@ -267,8 +267,8 @@ curl -X POST "https://graph.facebook.com/v26.0/<WABA_ID>/message_templates" \
   "components": [
     {
       "type": "BODY",
-      "text": "☀️ VocabText — your daily quiz is ready.\n\n{{1}}\n\nReply with your answers as a text or a voice note. Your results and today's new words come right back.",
-      "example": { "body_text": [[ "🔥 3-day streak | 1. \"thank you\" in Hebrew? | 2. \"good morning\" in Hebrew? | 3. New — guess the meaning: | לחם | lechem | a) bread b) water c) house" ]] }
+      "text": "VocabText: here is today's first question.\n\n{{1}}\n\nReply with your answer in a word, by text or voice note, and the next question follows.",
+      "example": { "body_text": [[ "The barista hands you your coffee. | ___ רבה! | ___ raba!" ]] }
     },
     { "type": "FOOTER", "text": "Reply STOP to pause messages." }
   ]
@@ -279,9 +279,35 @@ JSON
 
 ### 4.6 Template drafts (copy exactly)
 
-The `{{1}}` value is what `engine.ts` produces: the quiz block (streak marker if ≥ 2 days, numbered free-recall questions for due words and, with PR #15, guess-first `a) b) c)` questions for new words — `🔥 3-day streak / 1. "thank you" in Hebrew? / 3. New — guess the meaning: / לחם / lechem / a) bread b) water c) house`) with line breaks replaced by ` | `. The fixed template text supplies the "what is this / what to do" wrapper so the body isn't a bare placeholder, and it never starts or ends with the variable. When PR #15's `formatQuiz` lands, pass its output *without* its closing "Reply with your answers…" line as the parameter — the template already says it.
+Each template has one body variable, and the fixed text around it says what the message is and what to do, so the body isn't a bare placeholder and never starts or ends with the variable.
 
-**Draft A — text only (use this one)**
+**Daily reminder (`WHATSAPP_REMINDER_TEMPLATE`)**
+
+`{{1}}` is the learner's language name in English, from `LANGUAGE_NAMES` (`sendDailyReminder` in `src/lib/whatsapp.ts`). Replying to the reminder opens the 24h window and the app sends the lesson's first question free-form, with its picture.
+
+| Field | Value |
+|---|---|
+| Name | `vocabtext_daily_reminder` |
+| Category | Utility |
+| Language | English (`en`) |
+| Header | none |
+| Body | `Your scheduled {{1}} lesson is ready. Reply to start.` |
+| Sample for `{{1}}` | `Hebrew` |
+| Footer | `Reply STOP to pause messages.` |
+| Buttons | none |
+
+Rendered sample (what reviewers see):
+
+> Your scheduled Hebrew lesson is ready. Reply to start.
+>
+> _Reply STOP to pause messages._
+
+**Daily quiz, Draft A — text only (`WHATSAPP_QUIZ_TEMPLATE`)**
+
+`{{1}}` is the lesson's first question only (`formatTurn` in `src/lib/engine.ts`), with its line breaks replaced by ` | `. It carries no streak line, no numbering and no closing instruction. It is one of:
+
+- a review: the English scene, then the sentence with a `___` blank, then (for languages with a reading) the romanized sentence — `The barista hands you your coffee. | ___ רבה! | ___ raba!`
+- a new word: `Guess the meaning: | שלום | shalom`
 
 | Field | Value |
 |---|---|
@@ -289,22 +315,22 @@ The `{{1}}` value is what `engine.ts` produces: the quiz block (streak marker if
 | Category | Utility |
 | Language | English (`en`) |
 | Header | none |
-| Body | `☀️ VocabText — your daily quiz is ready.`<br><br>`{{1}}`<br><br>`Reply with your answers as a text or a voice note. Your results and today's new words come right back.` |
-| Sample for `{{1}}` | `🔥 3-day streak \| 1. "thank you" in Hebrew? \| 2. "good morning" in Hebrew? \| 3. New — guess the meaning: \| לחם \| lechem \| a) bread b) water c) house` |
+| Body | `VocabText: here is today's first question.`<br><br>`{{1}}`<br><br>`Reply with your answer in a word, by text or voice note, and the next question follows.` |
+| Sample for `{{1}}` | `The barista hands you your coffee. \| ___ רבה! \| ___ raba!` |
 | Footer | `Reply STOP to pause messages.` |
 | Buttons | none |
 
 Rendered sample (what reviewers see):
 
-> ☀️ VocabText — your daily quiz is ready.
+> VocabText: here is today's first question.
 >
-> 🔥 3-day streak | 1. "thank you" in Hebrew? | 2. "good morning" in Hebrew? | 3. New — guess the meaning: | לחם | lechem | a) bread b) water c) house
+> The barista hands you your coffee. | ___ רבה! | ___ raba!
 >
-> Reply with your answers as a text or a voice note. Your results and today's new words come right back.
+> Reply with your answer in a word, by text or voice note, and the next question follows.
 >
 > _Reply STOP to pause messages._
 
-**Draft B — image header (only if you decide to send a picture with the morning quiz)**
+**Daily quiz, Draft B — image header (not sent by the current code, see 4.3)**
 
 | Field | Value |
 |---|---|
@@ -312,18 +338,27 @@ Rendered sample (what reviewers see):
 | Category | Utility |
 | Language | English (`en`) |
 | Header | Media → **Image**; sample: upload any 1200×628 PNG/JPEG < 5 MB (e.g. a VocabText banner or one generated word picture) |
-| Body | `Here's today's VocabText quiz. Answer from memory, then check the picture and your results in the reply.`<br><br>`{{1}}`<br><br>`Reply by text or voice note.` |
-| Sample for `{{1}}` | `1. "water" in Spanish? \| 2. "thank you" in Spanish? \| 3. New — guess the meaning: \| perro \| a) cat b) dog c) bird` |
+| Body | `VocabText: today's first question goes with the picture above.`<br><br>`{{1}}`<br><br>`Reply with your answer in a word, by text or voice note, and the next question follows.` |
+| Sample for `{{1}}` | `You are thirsty after a long run. \| Necesito un vaso de ___.` |
 | Footer | `Reply STOP to pause messages.` |
 | Buttons | none |
 
-Send-time components for Draft B (what `sendTemplate` posts): `[{ type: "header", parameters: [{ type: "image", image: { link: "https://<public>/word.png" } }] }, { type: "body", parameters: [{ type: "text", text: "<flattened quiz>" }] }]`.
+Send-time components for Draft B (what `sendTemplate` would post): `[{ type: "header", parameters: [{ type: "image", image: { link: "https://<public>/word.png" } }] }, { type: "body", parameters: [{ type: "text", text: "<flattened question>" }] }]`.
 
-Wording to avoid in either draft (all pushed reviewers toward marketing in Meta's published examples): "Don't miss", "Keep your streak going!", "Upgrade", "Invite", "Only today", any emoji flood beyond one or two.
+Wording to avoid in any draft (all pushed reviewers toward marketing in Meta's published examples): "Don't miss", "Keep your streak going!", "Upgrade", "Invite", "Only today", emoji.
 
 ### 4.7 Wire it into the app
 
-In Vercel (step 6.5) set `WHATSAPP_QUIZ_TEMPLATE=vocabtext_daily_quiz` and, if Meta assigned `en_US` rather than `en`, `WHATSAPP_QUIZ_TEMPLATE_LANG=en_US`. Until the env var is set, `sendLesson` keeps sending free-form text (which will fail with `131047` for anyone whose window is closed).
+What the hourly cron does at the learner's send hour (`runHourlyTick` in `src/lib/engine.ts`):
+
+| Env vars set | Learner's 24h window open | Learner's 24h window closed |
+|---|---|---|
+| `WHATSAPP_REMINDER_TEMPLATE` only | first question, free-form with picture | reminder template; the reply starts the lesson free-form |
+| `WHATSAPP_QUIZ_TEMPLATE` only | first question through the quiz template (no picture) | first question through the quiz template (no picture) |
+| both | first question through the quiz template | reminder template; the reply then gets the first question through the quiz template |
+| neither | first question, free-form | reminder as plain text, which fails with `131047` |
+
+So set **one** of them: `WHATSAPP_REMINDER_TEMPLATE=vocabtext_daily_reminder` (one extra tap for the learner, every question keeps its picture) or `WHATSAPP_QUIZ_TEMPLATE=vocabtext_daily_quiz` (the first question arrives directly, without a picture, and every lesson start is a template send). In Vercel (step 6.5) add the one you chose and, if Meta assigned `en_US` rather than `en`, the matching `WHATSAPP_REMINDER_TEMPLATE_LANG` / `WHATSAPP_QUIZ_TEMPLATE_LANG`.
 
 Test without touching learners: send the template to yourself from the terminal (this is a real utility send — a fraction of a cent):
 
@@ -332,8 +367,10 @@ curl -X POST "https://graph.facebook.com/v26.0/<PHONE_NUMBER_ID>/messages" \
   -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \
   -d '{"messaging_product":"whatsapp","to":"<YOUR_NUMBER_E164_NO_PLUS>","type":"template",
        "template":{"name":"vocabtext_daily_quiz","language":{"code":"en"},
-       "components":[{"type":"body","parameters":[{"type":"text","text":"🔥3 | 1. \"thank you\" in Hebrew? | 2. \"good morning\" in Hebrew?"}]}]}}'
+       "components":[{"type":"body","parameters":[{"type":"text","text":"The barista hands you your coffee. | ___ רבה! | ___ raba!"}]}]}}'
 ```
+
+For the reminder, use `"name":"vocabtext_daily_reminder"` and `"text":"Hebrew"`.
 
 Expect `{"messaging_product":"whatsapp","contacts":[...],"messages":[{"id":"wamid...","message_status":"accepted"}]}` and the message on your phone within seconds. `132001` = "template does not exist in the specified language or has not been approved" (check the language code and status); `132012` = parameter values formatted incorrectly (usually a newline in the text); `131047` (24h re-engagement) cannot happen for templates. Full list: [error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes).
 
@@ -425,7 +462,7 @@ curl -s "https://graph.facebook.com/v26.0/$PHONE_NUMBER_ID?fields=display_phone_
 # 2) token → templates (checks whatsapp_business_management)
 curl -s "https://graph.facebook.com/v26.0/<WABA_ID>/message_templates?fields=name,status,category,language&limit=20" \
   -H "Authorization: Bearer $WHATSAPP_ACCESS_TOKEN"
-# should list vocabtext_daily_quiz APPROVED UTILITY (+ your verify template)
+# should list vocabtext_daily_reminder or vocabtext_daily_quiz APPROVED UTILITY (+ your verify template)
 
 # 3) token metadata: expires_at 0 == never
 curl -s "https://graph.facebook.com/debug_token?input_token=$WHATSAPP_ACCESS_TOKEN" \
@@ -436,12 +473,12 @@ curl -s "https://graph.facebook.com/debug_token?input_token=$WHATSAPP_ACCESS_TOK
 
 ### 6.5 Update Vercel and redeploy
 
-Env vars that change: `WHATSAPP_ACCESS_TOKEN` (new permanent token), `WHATSAPP_PHONE_NUMBER_ID` (new number's ID), and the new `WHATSAPP_QUIZ_TEMPLATE` (+ `WHATSAPP_QUIZ_TEMPLATE_LANG` if not `en`). **Unchanged**: `WHATSAPP_APP_SECRET` (same app), `WHATSAPP_VERIFY_TOKEN` (your own string), `WHATSAPP_VERIFY_TEMPLATE`, `OPENAI_API_KEY`, `CRON_SECRET`, `DATABASE_URL*`.
+Env vars that change: `WHATSAPP_ACCESS_TOKEN` (new permanent token), `WHATSAPP_PHONE_NUMBER_ID` (new number's ID), and the new `WHATSAPP_REMINDER_TEMPLATE` or `WHATSAPP_QUIZ_TEMPLATE` (+ the matching `_LANG` variable if not `en`; see 4.7). **Unchanged**: `WHATSAPP_APP_SECRET` (same app), `WHATSAPP_VERIFY_TOKEN` (your own string), `WHATSAPP_VERIFY_TEMPLATE`, `OPENAI_API_KEY`, `CRON_SECRET`, `DATABASE_URL*`.
 
 1. https://vercel.com → team → project **vocabtext** → **Settings → Environment Variables**.
 2. For `WHATSAPP_ACCESS_TOKEN`: ⋯ → **Edit** → replace the value → tick **Production** (and Preview if you use it) → **Save**. Mark it *Sensitive* if offered.
 3. Same for `WHATSAPP_PHONE_NUMBER_ID`.
-4. **Add** `WHATSAPP_QUIZ_TEMPLATE` = `vocabtext_daily_quiz` (Production). Add `WHATSAPP_QUIZ_TEMPLATE_LANG` only if the template's language code isn't `en`.
+4. **Add** `WHATSAPP_REMINDER_TEMPLATE` = `vocabtext_daily_reminder` or `WHATSAPP_QUIZ_TEMPLATE` = `vocabtext_daily_quiz` (Production; see 4.7 for the difference). Add the matching `_LANG` variable only if the template's language code isn't `en`.
 5. Env changes don't apply to the running deployment: **Deployments** → latest Production deployment → ⋯ → **Redeploy** (uncheck "Use existing Build Cache" isn't necessary). Or from the repo: `vercel env pull` to sanity check, then `vercel --prod`, or just push a commit.
 6. Verify: Deployments → the new one is *Ready*; **Logs** → filter `/api/cron/tick` at the next hour boundary → no `WhatsApp send failed: 401`.
 
@@ -482,8 +519,8 @@ Do these in order; each one proves one link in the chain.
 - [ ] **Inbound webhook.** Reply anything to that message. Vercel → project → **Logs** → you should see `POST /api/whatsapp/webhook 200` within ~2 s. Configuration page → *Webhook fields* → **Test** next to `messages` (label may vary) sends a synthetic payload too; if it comes back `403 Invalid signature` in Vercel logs, the signature check is on and `WHATSAPP_APP_SECRET` doesn't match this app — fix before going further.
 - [ ] **App logic.** If your number isn't a signed-up user the handler ignores the reply silently — sign up via the website with your number to test the full loop; then the DB (`npx prisma studio` against the Neon URL, or the Neon console) shows a `Message` row with `direction: "in"` for each reply.
 - [ ] **Signup verification code.** Sign up on the site with your number → the code arrives via the `WHATSAPP_VERIFY_TEMPLATE` authentication template (or plain text if that var is unset — set it for production, plain-text codes fail outside a CSW).
-- [ ] **Daily quiz via template.** Either wait for the cron hour or temporarily set your user's `sendHour` to the current UTC-aligned local hour and hit `GET /api/cron/tick` with `Authorization: Bearer $CRON_SECRET`. The quiz arrives as the `vocabtext_daily_quiz` template; a `Message` row with `kind: "quiz"` is written.
-- [ ] **Reply → grading.** Answer the quiz; you get the graded reply (and, on PR #15, the word picture) as free-form messages; check `Message` rows.
+- [ ] **Morning message via template.** Either wait for the cron hour or temporarily set your user's `sendHour` to the current UTC-aligned local hour and hit `GET /api/cron/tick` with `Authorization: Bearer $CRON_SECRET`. With your 24h window closed, the reminder arrives as `vocabtext_daily_reminder` (a `Message` row with `kind: "reminder"`), or the first question arrives as `vocabtext_daily_quiz` (`kind: "quiz"`), depending on which env var you set.
+- [ ] **Reply → lesson.** Reply to the reminder to get the first question, then answer it; each answer gets its feedback and the next question (with the word picture) as free-form messages; check `Message` rows.
 - [ ] **STOP / START.** Send `STOP` → confirmation, user `optedOut`; send `START` → resumed.
 - [ ] **Quality.** WhatsApp Manager → Phone numbers → your number shows *Quality rating: High (green)* and *Messaging limit: 250* (or 2K after verification).
 
@@ -493,13 +530,13 @@ If sends succeed but no webhook arrives: app not Live (5.4), `messages` not subs
 
 ## 8. Gotchas
 
-- **24-hour customer-service window.** Non-template sends to someone who hasn't messaged you in 24h fail with `131047`. Only the morning quiz needs to cross the window (template). If you add more business-initiated messages later (reminders, weekly summary), each needs its own approved template. ([pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing))
+- **24-hour customer-service window.** Non-template sends to someone who hasn't messaged you in 24h fail with `131047`. Only the morning message needs to cross the window (template). If you add more business-initiated messages later (e.g. a weekly summary), each needs its own approved template. ([pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing))
 - **Quality rating & template pausing.** Blocks/reports over the last 7 days set the number's quality (Green/Yellow/Red) and each template's quality. A template that hits **Low** is auto-**paused**: 3h the first time, 6h the second, **disabled** the third; sends during a pause are rejected by the API ([template pausing](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-pausing/), [quality Help Center](https://www.facebook.com/business/help/896873687365001)). Mitigations: only message people who signed up, honour STOP instantly (we do), keep the footer telling them how to stop, and watch WhatsApp Manager → Message templates → *Quality* column. A disabled template can't be revived — you'd create `vocabtext_daily_quiz_v2` and change the env var. Meta emails the *contact email* from step 5.3 when this happens.
 - **Meta can re-categorise a template to Marketing** after approval based on content/usage; you're charged at the new category from then on. Check the *Category* column occasionally ([categorization](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization/)).
 - **Opt-in is mandatory** ([getting opt-in](https://developers.facebook.com/documentation/business-messaging/whatsapp/getting-opt-in/)). Requirements: the person actively agrees, the opt-in text clearly says they're opting in to receive messages **from VocabText** (business name), and it complies with local law (TCPA in the US for automated messages; say what and how often). **Website signup is an explicitly allowed method**, so our flow counts *if the signup form says so*. Make the sentence next to the phone field read something like: *"By continuing you agree to receive daily language-quiz messages from VocabText on WhatsApp at this number. Reply STOP any time to pause."* — and require the verification code (already done) so the number is proven to be theirs.
 - **Record the opt-in.** Meta may ask for proof if the number is reported. Store per user: phone, timestamp of consent, the exact consent wording/version shown, IP/user-agent if you have them, and the fact that the code was verified. Today the `User` row has `createdAt` + `verified`; add a `consentText`/`consentAt` (or reuse `createdAt` and keep the form wording in git history) before opening signups widely. Also log STOP/START events (already written as `Message` rows).
 - **STOP handling.** Our webhook treats `STOP`, `UNSUBSCRIBE`, `CANCEL`, `QUIT` (case-insensitive, whole message) as opt-out (sets `optedOut`, sends a confirmation, cron skips the user) and `START` as resume. Keep the footer `Reply STOP to pause messages.` on every template so learners choose STOP over *Block/Report* — blocks hurt quality, STOP doesn't. WhatsApp also shows its own *"Stop receiving marketing messages"* option for marketing templates only; utility templates don't get it, another reason to stay utility.
-- **Template parameter formatting.** No `\n`, tabs, or 5+ spaces in `{{1}}` values (API error `132012` "Variable parameter values formatted incorrectly", or `132018` template validation error); ≤ 1024 chars total body after substitution. `132000` = wrong number of parameters; `132015`/`132016` = template paused/disabled ([error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes)). `templateParamText` handles the newlines; with 4 review items + 2 MCQs the flattened quiz is ~350 chars, well under.
+- **Template parameter formatting.** No `\n`, tabs, or 5+ spaces in `{{1}}` values (API error `132012` "Variable parameter values formatted incorrectly", or `132018` template validation error); ≤ 1024 chars total body after substitution. `132000` = wrong number of parameters; `132015`/`132016` = template paused/disabled ([error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes)). `templateParamText` handles the newlines; one flattened question is typically under 150 chars, well under.
 - **Language code must match exactly** (`en` ≠ `en_US`). Error `132001` = mismatch or template not (yet) approved.
 - **Graph API version.** Code pins `v21.0`; Meta keeps each version ~2 years. Bump `GRAPH_BASE` in `src/lib/whatsapp.ts` when Meta's deprecation email arrives.
 - **Token hygiene.** The System User token has full messaging power over your WABA; keep it only in Vercel env + your password manager. If Meta emails "your app secret was leaked", reset it in App settings → Basic and update `WHATSAPP_APP_SECRET` in Vercel *in the same minute* — the webhook rejects everything with a stale secret.
