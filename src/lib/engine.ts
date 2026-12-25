@@ -308,6 +308,12 @@ export type ReplyResult = {
    * question has a `word`, it is its own message, sent as that word's picture.
    */
   parts: { body: string; word: Word | null }[];
+  /**
+   * Puts the turn back as it was before this reply (lesson, card, streak), for
+   * when the feedback could not be delivered: the learner's next reply is then
+   * graded against the same question instead of one they never saw.
+   */
+  undo?: () => Promise<void>;
 };
 
 const say = (text: string): ReplyResult => ({ text, parts: text ? [{ body: text, word: null }] : [] });
@@ -371,6 +377,7 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
   // One field per line (RTL script never shares a line with Latin text).
   let block: string[];
   const writes: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
+  const reverts: ((tx: Prisma.TransactionClient) => Promise<unknown>)[] = [];
   // A right answer needs no echo; a wrong one shows the word.
   const answerLines = (correct: boolean, term: string, transliteration: string | null | undefined, answer: string) =>
     correct ? ["✅"] : rtl ? ["❌ It's:", term, ...(transliteration ? [transliteration] : [])] : [`❌ It's: ${answer}`];
@@ -388,20 +395,37 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
       includeHint: canRetry,
     });
     if (!result.correct && canRetry) {
+      const hinted = JSON.stringify(items.map((it, i) => (i === index ? { ...item, attempts: 1 } : it)));
       const saved = await prisma.message.updateMany({
         where,
-        data: { quizItems: JSON.stringify(items.map((it, i) => (i === index ? { ...item, attempts: 1 } : it))) },
+        data: { quizItems: hinted },
       });
       if (saved.count === 0) return NOTHING;
       const hint = result.hint?.trim() || "Think about what the sentence is asking for.";
-      return say(`Not quite — hint: ${hint}`);
+      return {
+        ...say(`Not quite — hint: ${hint}`),
+        undo: async () => {
+          await prisma.message.updateMany({
+            where: { id: pending.id, answered: false, quizItems: hinted },
+            data: { quizItems: pending.quizItems },
+          });
+        },
+      };
     }
     const firstTry = item.attempts !== 1;
     const rating = !result.correct ? Rating.Again : firstTry ? Rating.Good : Rating.Hard;
     if (card) {
       const next = review(card, rating, now);
       writes.push((tx) => tx.card.update({ where: { id: card.id }, data: next }));
-      writes.push((tx) => tx.reviewLog.create({ data: reviewLogData(card, "review", rating, firstTry, next.due, now) }));
+      let logId: string | undefined;
+      writes.push(async (tx) => {
+        logId = (await tx.reviewLog.create({ data: reviewLogData(card, "review", rating, firstTry, next.due, now) })).id;
+      });
+      reverts.push(async (tx) => {
+        const { due, stability, difficulty, reps, lapses, learningSteps, state, lastReview } = card;
+        await tx.card.update({ where: { id: card.id }, data: { due, stability, difficulty, reps, lapses, learningSteps, state, lastReview } });
+        if (logId) await tx.reviewLog.deleteMany({ where: { id: logId } });
+      });
     }
     block = answerLines(result.correct, card?.word.term ?? item.term ?? item.answer, card ? card.word.transliteration : item.transliteration, item.answer);
   } else {
@@ -432,17 +456,22 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
         if (await tx.card.findUnique({ where: key })) return;
         const card = await tx.card.create({ data: { userId: user.id, wordId: word.id, ...next } });
         await tx.reviewLog.create({ data: reviewLogData({ ...blank, id: card.id }, "recall", rating, true, next.due, now) });
+        reverts.push(async (undoTx) => {
+          await undoTx.reviewLog.deleteMany({ where: { cardId: card.id } });
+          await undoTx.card.deleteMany({ where: { id: card.id } });
+        });
       });
       block = answerLines(result.correct, word.term, word.transliteration, item.answer);
     }
   }
 
   const updated = items.map((it, i) => (i === index ? { ...item, done: true } : it));
+  const updatedJson = JSON.stringify(updated);
   const nextItem = updated[index + 1];
   // Any graded reply keeps the day alive.
   const newStreak = nextStreak(user.streak, user.lastAnsweredAt, user.timezone, now);
   const finalized = await prisma.$transaction(async (tx) => {
-    const saved = await tx.message.updateMany({ where, data: { quizItems: JSON.stringify(updated), answered: !nextItem } });
+    const saved = await tx.message.updateMany({ where, data: { quizItems: updatedJson, answered: !nextItem } });
     if (saved.count === 0) return false;
     for (const write of writes) await write(tx);
     await tx.user.update({ where: { id: user.id }, data: { streak: newStreak, lastAnsweredAt: now } });
@@ -460,6 +489,17 @@ export async function handleReply(user: User, text: string): Promise<ReplyResult
   return {
     text: whole,
     parts: nextWord ? [{ body: feedback, word: null }, { body: next, word: nextWord }] : [{ body: whole, word: null }],
+    undo: () =>
+      prisma.$transaction(async (tx) => {
+        // Only while the lesson is still exactly as this reply left it.
+        const reopened = await tx.message.updateMany({
+          where: { id: pending.id, quizItems: updatedJson },
+          data: { quizItems: pending.quizItems, answered: false },
+        });
+        if (reopened.count === 0) return;
+        for (const revert of reverts) await revert(tx);
+        await tx.user.update({ where: { id: user.id }, data: { streak: user.streak, lastAnsweredAt: user.lastAnsweredAt } });
+      }),
   };
 }
 

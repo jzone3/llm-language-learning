@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { findPendingQuiz, handleReply, parseQuizItems } from "@/lib/engine";
 import { picturesOn, sendWithPicture } from "@/lib/images";
-import { sendWhatsApp, fetchWhatsAppMedia, validateWebhookSignature } from "@/lib/whatsapp";
+import { sendWhatsApp, fetchWhatsAppMedia, maskPhone, validateWebhookSignature } from "@/lib/whatsapp";
 import { transcribeAudio, transcriptionPrompt } from "@/lib/llm";
 
 // Drawing a question's picture when none is stored yet needs headroom.
@@ -61,13 +61,9 @@ export async function POST(request: NextRequest) {
   for (const entry of entries) {
     for (const change of entry.changes ?? []) {
       for (const status of change.value?.statuses ?? []) {
-        if (status.status === "failed") {
-          console.error("whatsapp delivery failed", {
-            messageId: status.id,
-            recipient: status.recipient_id,
-            errors: status.errors,
-          });
-        }
+        const entry = { messageId: status.id, recipient: maskPhone(status.recipient_id ?? "") };
+        if (status.status === "failed") console.error("whatsapp delivery failed", { ...entry, errors: status.errors });
+        else console.log("whatsapp delivery status", { ...entry, status: status.status });
       }
       for (const message of change.value?.messages ?? []) {
         try {
@@ -86,6 +82,7 @@ export async function POST(request: NextRequest) {
 async function handleInbound(message: InboundMessage) {
   const phone = `+${message.from}`;
   const user = await prisma.user.findUnique({ where: { phone } });
+  console.log("whatsapp inbound", { from: maskPhone(phone), type: message.type, messageId: message.id, userId: user?.id ?? null });
   if (!user) return;
 
   let body = message.type === "text" ? (message.text?.body ?? "").trim() : "";
@@ -141,15 +138,23 @@ async function handleInbound(message: InboundMessage) {
   }
   if (user.optedOut) return;
 
-  const { text: feedback, parts } = await handleReply(user, body);
+  const { text: feedback, parts, undo } = await handleReply(user, body);
+  console.log("whatsapp reply graded", { userId: user.id, messageId: message.id, parts: feedback ? parts.length : 0 });
   if (!feedback) return; // quiz claimed concurrently by another reply
   // A question with a picture is its own message, after the feedback. Sent in
   // order here, not deferred, so the picture can never land after the answer.
+  let delivered = false;
   for (const part of picturesOn(user) ? parts : [{ body: feedback, word: null }]) {
     try {
       await sendWithPicture(user, part.word, { body: part.body, kind: "other" });
+      delivered = true;
     } catch (err) {
       console.error("webhook reply send failed", err);
+      if (delivered) continue;
+      // Nothing reached the learner: put the turn back so answering again is graded.
+      await undo?.().catch((e) => console.error("failed to reopen the turn after a failed reply", e));
+      console.error("whatsapp reply not delivered, turn reopened", { userId: user.id, messageId: message.id });
+      return;
     }
   }
 }
