@@ -94,14 +94,18 @@ export function SignupDone({ summary, returning }: { summary: PlacementSummary; 
       <div>
         <h1 className="text-2xl sm:text-3xl font-semibold leading-tight tracking-tight">
           {returning
-            ? "👋 Welcome back — you're already set up."
+            ? deliveryFailed
+              ? "👋 Welcome back — you're already set up."
+              : "👋 Welcome back — check WhatsApp, a lesson just landed."
             : deliveryFailed
               ? "🎉 You're all set — your first quiz is on its way."
               : "🎉 Check WhatsApp — your first quiz just landed."}
         </h1>
         <p className="mt-3 text-neutral-600">
           {returning
-            ? "Your quizzes keep arriving on WhatsApp every morning. Reply to the next one to keep your streak going."
+            ? deliveryFailed
+              ? `We couldn't send a lesson to your WhatsApp just now. Message the VocabText number anything and your next one arrives at your morning slot (~${sendTime}).`
+              : "Reply to it by text or voice note. After that your quizzes keep arriving every morning."
             : deliveryFailed
               ? `We couldn't reach your WhatsApp just now, so your first quiz will arrive at your next morning slot (~${sendTime}). Make sure this number can receive WhatsApp messages.`
               : "Reply to it by text or voice note — the feedback teaches you each word. Tomorrow morning's quiz starts your streak."}

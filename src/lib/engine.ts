@@ -122,6 +122,7 @@ export function formatTurn(item: QuizItem, word?: Word | null): string[] {
  * an approved UTILITY template with a single {{1}} body variable, send through it
  * instead so the message is deliverable outside the 24h customer-service window
  * (template parameters can't contain newlines, so the quiz is flattened to one line).
+ * A learner with an open window still gets the free-form message.
  */
 async function sendQuiz(
   user: User,
@@ -129,7 +130,11 @@ async function sendQuiz(
 ) {
   const { body, quizText, quizItems, word } = params;
   const template = process.env.WHATSAPP_QUIZ_TEMPLATE;
-  if (!template) return sendWithPicture(user, word, { body, kind: "quiz", quizItems });
+  // Inside the 24h window the free-form message is deliverable, carries the
+  // picture, and doesn't depend on the template being approved.
+  if (!template || (await hasOpenServiceWindow(user.id))) {
+    return sendWithPicture(user, word, { body, kind: "quiz", quizItems });
+  }
   return sendTemplate(
     user.phone,
     template,
@@ -209,6 +214,19 @@ export async function sendLesson(user: User, opts: { includeNewWords: boolean })
   // New words get no Card until their recall is graded (see handleReply), so an
   // unfinished chat doesn't consume words the learner never engaged with.
   return message;
+}
+
+/**
+ * Send a lesson right now, outside the daily schedule (a verified learner signing
+ * up again). Older unanswered quizzes and reminders are closed first so the next
+ * reply grades this lesson; their due cards stay due.
+ */
+export async function sendLessonNow(user: User) {
+  await prisma.message.updateMany({
+    where: { userId: user.id, direction: "out", kind: { in: ["quiz", "reminder"] }, answered: false },
+    data: { answered: true },
+  });
+  return sendLesson(user, { includeNewWords: true });
 }
 
 /** Pick today's new items: prefer the weekly LLM-chosen queue, fall back to frequency order. */

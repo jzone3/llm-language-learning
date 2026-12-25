@@ -2,6 +2,10 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import crypto from "crypto";
+import { sendLessonNow } from "@/lib/engine";
+
+// A returning learner's lesson is built (and its picture maybe drawn) before responding.
+export const maxDuration = 60;
 
 const bodySchema = z.object({
   phone: z.string(),
@@ -48,6 +52,23 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  // The first lesson is sent after the placement test (or when it's skipped).
-  return Response.json({ ok: true, placementDone: updated.placementDone, placementToken });
+  // A new learner's first lesson is sent after the placement test (or when it's
+  // skipped). One who is already placed gets a lesson right away.
+  let lessonSent: boolean | undefined;
+  if (updated.placementDone) {
+    try {
+      lessonSent = Boolean(await sendLessonNow(updated));
+    } catch (err) {
+      console.error("returning signup lesson send failed", err);
+      lessonSent = false;
+    }
+  }
+
+  return Response.json({
+    ok: true,
+    placementDone: updated.placementDone,
+    placementToken,
+    lessonSent,
+    sendHour: updated.sendHour,
+  });
 }
