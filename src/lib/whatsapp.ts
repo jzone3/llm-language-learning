@@ -10,6 +10,44 @@ function accessToken() {
   return process.env.WHATSAPP_ACCESS_TOKEN ?? "";
 }
 
+/** Last four digits only, for logs. */
+export function maskPhone(phone: string) {
+  return `…${phone.slice(-4)}`;
+}
+
+/**
+ * POST one message to the Cloud API and log the outcome either way: Meta's
+ * message id (which later delivery-status webhooks carry) or its error.
+ */
+async function postMessage(
+  what: string,
+  to: string,
+  payload: Record<string, unknown>,
+  context: { userId?: string; kind?: string } = {}
+) {
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken()}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: to.replace(/^\+/, ""), ...payload }),
+  });
+  const entry = { what, type: payload.type, to: maskPhone(to), ...context };
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    let code: unknown;
+    try {
+      code = JSON.parse(detail)?.error?.code;
+    } catch {}
+    console.error("whatsapp send rejected", { ...entry, status: res.status, code, detail });
+    throw new Error(`${what} failed: ${res.status} ${detail}`);
+  }
+  const body = (await res.json().catch(() => null)) as { messages?: { id?: string }[] } | null;
+  console.log("whatsapp send accepted", { ...entry, messageId: body?.messages?.[0]?.id ?? null });
+}
+
 /** Send a WhatsApp text message via the Meta Cloud API and log it. */
 export async function sendWhatsApp(params: {
   userId: string;
@@ -18,24 +56,10 @@ export async function sendWhatsApp(params: {
   kind: string;
   quizItems?: QuizItem[];
 }) {
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to: params.to.replace(/^\+/, ""),
-      type: "text",
-      text: { body: params.body },
-    }),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`WhatsApp send failed: ${res.status} ${detail}`);
-  }
+  await postMessage(`WhatsApp send`, params.to, {
+    type: "text",
+    text: { body: params.body },
+  }, { userId: params.userId, kind: params.kind });
   return prisma.message.create({
     data: {
       userId: params.userId,
@@ -56,24 +80,10 @@ export async function sendWhatsAppImage(params: {
   kind: string;
   quizItems?: QuizItem[];
 }) {
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to: params.to.replace(/^\+/, ""),
-      type: "image",
-      image: { link: params.imageUrl, caption: params.caption },
-    }),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`WhatsApp image send failed: ${res.status} ${detail}`);
-  }
+  await postMessage(`WhatsApp image send`, params.to, {
+    type: "image",
+    image: { link: params.imageUrl, caption: params.caption },
+  }, { userId: params.userId, kind: params.kind });
   return prisma.message.create({
     data: {
       userId: params.userId,
@@ -102,36 +112,22 @@ export async function sendVerifyCode(params: { userId: string; to: string; code:
       kind: "verify",
     });
   }
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken()}`,
-      "Content-Type": "application/json",
+  await postMessage(`WhatsApp verify template send`, params.to, {
+    type: "template",
+    template: {
+      name: template,
+      language: { code: "en" },
+      components: [
+        { type: "body", parameters: [{ type: "text", text: params.code }] },
+        {
+          type: "button",
+          sub_type: "url",
+          index: "0",
+          parameters: [{ type: "text", text: params.code }],
+        },
+      ],
     },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to: params.to.replace(/^\+/, ""),
-      type: "template",
-      template: {
-        name: template,
-        language: { code: "en" },
-        components: [
-          { type: "body", parameters: [{ type: "text", text: params.code }] },
-          {
-            type: "button",
-            sub_type: "url",
-            index: "0",
-            parameters: [{ type: "text", text: params.code }],
-          },
-        ],
-      },
-    }),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`WhatsApp verify template send failed: ${res.status} ${detail}`);
-  }
+  }, { userId: params.userId, kind: "verify" });
   return prisma.message.create({
     data: { userId: params.userId, direction: "out", kind: "verify", body: "(verification template)" },
   });
@@ -175,24 +171,10 @@ export async function sendTemplate(
   components: TemplateComponent[],
   log?: { userId: string; kind: string; body: string; quizItems?: object[] }
 ) {
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const res = await fetch(`${graphBase()}/${phoneNumberId}/messages`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to: to.replace(/^\+/, ""),
-      type: "template",
-      template: { name, language: { code: languageCode }, components },
-    }),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`WhatsApp template "${name}" send failed: ${res.status} ${detail}`);
-  }
+  await postMessage(`WhatsApp template "${name}" send`, to, {
+    type: "template",
+    template: { name, language: { code: languageCode }, components },
+  }, { userId: log?.userId, kind: log?.kind });
   if (!log) return null;
   return prisma.message.create({
     data: {

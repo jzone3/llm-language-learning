@@ -181,6 +181,60 @@ test("a lesson is a chat of one-word turns", async (t) => {
     for (const log of logs) assert.ok(Math.abs(log.scheduledDays - 1) < 0.01, `scheduled ${log.scheduledDays}d`);
   });
 
+  await t.test("a reply whose feedback Meta refuses leaves the turn open", async () => {
+    const { POST } = await import("../src/app/api/whatsapp/webhook/route");
+    const inbound = async (phone: string, body: string) => {
+      const message = { from: phone.slice(1), id: `wamid.in.${randomInt(1e9)}`, type: "text", text: { body } };
+      const request = new Request("http://localhost/api/whatsapp/webhook", {
+        method: "POST",
+        body: JSON.stringify({ entry: [{ changes: [{ value: { messages: [message] } }] }] }),
+      });
+      assert.equal((await POST(request as never)).status, 200);
+    };
+    const state = async (userId: string, quizId: string) => {
+      const quiz = await prisma.message.findUniqueOrThrow({ where: { id: quizId } });
+      const cards = await prisma.card.findMany({ where: { userId }, orderBy: { id: "asc" } });
+      const { streak, lastAnsweredAt } = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+      return {
+        quizItems: quiz.quizItems, answered: quiz.answered, streak, lastAnsweredAt,
+        cards: cards.map(({ wordId, due, stability, reps, state, lastReview }) => ({ wordId, due, stability, reps, state, lastReview })),
+        logs: await prisma.reviewLog.count({ where: { userId } }),
+        out: await prisma.message.count({ where: { userId, direction: "out" } }),
+      };
+    };
+
+    // A graded review (card, review log, streak) and the hint before it are both put back.
+    const { user, quiz } = await plan(3, 2);
+    const before = await state(user.id, quiz!.id);
+    whatsappFails = true;
+    try {
+      await inbound(user.phone, "nope");
+      assert.deepEqual(await state(user.id, quiz!.id), before, "the undelivered hint does not use up the first try");
+      await inbound(user.phone, words[0].term);
+      assert.deepEqual(await state(user.id, quiz!.id), before, "the undelivered grade is rolled back");
+    } finally {
+      whatsappFails = false;
+    }
+    // Once sends work, answering again is graded against the same question.
+    await inbound(user.phone, words[0].term);
+    const after = await state(user.id, quiz!.id);
+    assert.equal(parseQuizItems(after.quizItems!)[0].done, true);
+    assert.equal(after.logs, 1);
+    assert.equal(after.streak, 4);
+    const sent = await prisma.message.findMany({ where: { userId: user.id, direction: "out" }, orderBy: { createdAt: "asc" } });
+    assert.match(sent.at(-1)!.body, /^✅\n\nScene for /);
+
+    // The first recall of a new word creates its card; that is undone too.
+    const fresh = await plan(0, 0);
+    await handleReply(fresh.user, "x");
+    await handleReply(fresh.user, "x");
+    const midway = await state(fresh.user.id, fresh.quiz!.id);
+    const recall = await handleReply(await prisma.user.findUniqueOrThrow({ where: { id: fresh.user.id } }), words[0].term);
+    assert.equal((await state(fresh.user.id, fresh.quiz!.id)).cards.length, 1);
+    await recall.undo?.();
+    assert.deepEqual(await state(fresh.user.id, fresh.quiz!.id), midway);
+  });
+
   await t.test("confirming a signup again sends a lesson right away", async () => {
     const { POST } = await import("../src/app/api/verify/route");
     const confirm = async (phone: string) => {
