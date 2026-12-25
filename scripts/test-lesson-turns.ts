@@ -202,13 +202,14 @@ test("a lesson is a chat of one-word turns", async (t) => {
     assert.match((await handleReply(user, "banana")).text, /^It means: /);
 
     // A failed send is reported, not thrown, so the page can say so.
-    const unreachable = await learner(0, 1);
+    const unreachable = await plan(0, 1);
     whatsappFails = true;
     try {
-      assert.equal((await confirm(unreachable.phone)).lessonSent, false);
+      assert.equal((await confirm(unreachable.user.phone)).lessonSent, false);
     } finally {
       whatsappFails = false;
     }
+    assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: unreachable.quiz!.id } })).answered, false, "the pending quiz survives a failed send");
 
     // A learner who isn't placed yet gets the lesson after placement, not here.
     const fresh = await prisma.user.update({ where: { id: (await learner(0, 0)).id }, data: { placementDone: false } });

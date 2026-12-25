@@ -218,15 +218,23 @@ export async function sendLesson(user: User, opts: { includeNewWords: boolean })
 
 /**
  * Send a lesson right now, outside the daily schedule (a verified learner signing
- * up again). Older unanswered quizzes and reminders are closed first so the next
- * reply grades this lesson; their due cards stay due.
+ * up again). Once it is out, older unanswered quizzes and reminders are closed so
+ * the next reply grades this lesson; their due cards stay due.
  */
 export async function sendLessonNow(user: User) {
+  const lesson = await sendLesson(user, { includeNewWords: true });
+  if (!lesson) return null;
   await prisma.message.updateMany({
-    where: { userId: user.id, direction: "out", kind: { in: ["quiz", "reminder"] }, answered: false },
+    where: {
+      userId: user.id,
+      id: { not: lesson.id },
+      direction: "out",
+      kind: { in: ["quiz", "reminder"] },
+      answered: false,
+    },
     data: { answered: true },
   });
-  return sendLesson(user, { includeNewWords: true });
+  return lesson;
 }
 
 /** Pick today's new items: prefer the weekly LLM-chosen queue, fall back to frequency order. */
