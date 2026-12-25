@@ -15,9 +15,16 @@ process.env.WHATSAPP_ACCESS_TOKEN = "stub";
 process.env.WHATSAPP_PHONE_NUMBER_ID = "123";
 delete process.env.WHATSAPP_QUIZ_TEMPLATE;
 
+const whatsappSends: { to: string; type: string }[] = [];
+let whatsappFails = false;
+
 // The stub grader marks a reply correct when it is exactly the target term.
 globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const request = new Request(input, init);
+  if (new URL(request.url).hostname === "whatsapp.test") {
+    whatsappSends.push(await request.clone().json());
+    if (whatsappFails) return Response.json({ error: { code: 132001 } }, { status: 404 });
+  }
   if (new URL(request.url).hostname === "whatsapp.test") return Response.json({ messages: [{ id: `wamid.turns.${randomInt(1e9)}` }] });
   const { messages } = await request.json();
   const user: string = messages[1].content;
@@ -172,5 +179,58 @@ test("a lesson is a chat of one-word turns", async (t) => {
     const logs = await prisma.reviewLog.findMany({ where: { userId: user.id } });
     assert.deepEqual(logs.map(({ kind, rating }) => ({ kind, rating })), [{ kind: "recall", rating: 3 }, { kind: "recall", rating: 3 }]);
     for (const log of logs) assert.ok(Math.abs(log.scheduledDays - 1) < 0.01, `scheduled ${log.scheduledDays}d`);
+  });
+
+  await t.test("confirming a signup again sends a lesson right away", async () => {
+    const { POST } = await import("../src/app/api/verify/route");
+    const confirm = async (phone: string) => {
+      await prisma.user.update({ where: { phone }, data: { verifyCode: "123456", verifyExpiresAt: new Date(Date.now() + 60_000) } });
+      const request = new Request("http://localhost/api/verify", { method: "POST", body: JSON.stringify({ phone, code: "123456" }) });
+      return (await POST(request as never)).json();
+    };
+    const sendsTo = (phone: string) => whatsappSends.filter((send) => send.to === phone.slice(1));
+
+    // An unanswered quiz from an earlier day is closed, and the reply grades the new lesson.
+    const { user, quiz: stale } = await plan(0, 1);
+    const result = await confirm(user.phone);
+    assert.equal(result.placementDone, true);
+    assert.equal(result.lessonSent, true);
+    assert.equal(sendsTo(user.phone).length, 2, "the stale quiz, then the new lesson");
+    assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: stale!.id } })).answered, true);
+    const pending = await prisma.message.findMany({ where: { userId: user.id, kind: "quiz", answered: false } });
+    assert.equal(pending.length, 1);
+    assert.match((await handleReply(user, "banana")).text, /^It means: /);
+
+    // A failed send is reported, not thrown, so the page can say so.
+    const unreachable = await plan(0, 1);
+    whatsappFails = true;
+    try {
+      assert.equal((await confirm(unreachable.user.phone)).lessonSent, false);
+    } finally {
+      whatsappFails = false;
+    }
+    assert.equal((await prisma.message.findUniqueOrThrow({ where: { id: unreachable.quiz!.id } })).answered, false, "the pending quiz survives a failed send");
+
+    // A learner who isn't placed yet gets the lesson after placement, not here.
+    const fresh = await prisma.user.update({ where: { id: (await learner(0, 0)).id }, data: { placementDone: false } });
+    const unplaced = await confirm(fresh.phone);
+    assert.equal(unplaced.placementDone, false);
+    assert.equal(unplaced.lessonSent, undefined);
+    assert.equal(sendsTo(fresh.phone).length, 0);
+  });
+
+  await t.test("the quiz template is only used outside the 24h window", async () => {
+    process.env.WHATSAPP_QUIZ_TEMPLATE = "vocabtext_daily_quiz";
+    t.after(() => { delete process.env.WHATSAPP_QUIZ_TEMPLATE; });
+    const last = (phone: string) => whatsappSends.filter((send) => send.to === phone.slice(1)).at(-1)?.type;
+
+    const closed = await learner(0, 1);
+    await sendLesson(closed, { includeNewWords: false });
+    assert.equal(last(closed.phone), "template");
+
+    const open = await learner(0, 1);
+    await prisma.message.create({ data: { userId: open.id, direction: "in", kind: "reply", body: "hi" } });
+    await sendLesson(open, { includeNewWords: false });
+    assert.equal(last(open.phone), "text");
   });
 });

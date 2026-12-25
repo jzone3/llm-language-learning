@@ -170,6 +170,7 @@ export function SignupForm({ hero, demo }: { hero?: React.ReactNode; demo?: Reac
       const data = await post("/api/verify", { phone, code: code.trim() });
       setToken(data.placementToken ?? "");
       if (data.placementDone) {
+        setSummary({ sendHour: data.sendHour, firstLessonSent: data.lessonSent });
         setReturning(true);
         setStage("done");
       } else {
