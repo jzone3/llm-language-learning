@@ -48,6 +48,21 @@ function VoiceNote({ said, length }: { said: string; length: string }) {
   );
 }
 
+/** Drawn rather than typed as an emoji, so it shows on devices without an emoji font. */
+function Check() {
+  return (
+    <svg
+      role="img"
+      aria-label="Correct"
+      viewBox="0 0 20 20"
+      className="inline-block h-[1.15em] w-[1.15em] align-[-0.2em]"
+    >
+      <rect width="20" height="20" rx="4" fill="#16a34a" />
+      <path d="M5 10.5l3.2 3.2L15 6.8" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function Hebrew({ children }: { children: React.ReactNode }) {
   return (
     <span lang="he" dir="rtl" className="block text-left">
@@ -70,7 +85,7 @@ export function SampleChat() {
         hi?
       </Bubble>
       <Bubble from="them" time="8:04 AM">
-        ✅ hello / peace
+        <Check /> hello / peace
       </Bubble>
       <Bubble from="them" time="8:04 AM">
         <Image
@@ -88,7 +103,7 @@ export function SampleChat() {
         <VoiceNote said="toda" length="0:02" />
       </Bubble>
       <Bubble from="them" time="8:05 AM">
-        ✅
+        <Check />
       </Bubble>
       <Bubble from="them" time="8:05 AM">
         <Image
@@ -104,7 +119,7 @@ export function SampleChat() {
         <VoiceNote said="shalom" length="0:02" />
       </Bubble>
       <Bubble from="them" time="8:05 AM">
-        ✅{"\n\n"}
+        <Check />{"\n\n"}
         6-day streak — see you tomorrow!
       </Bubble>
     </ol>
