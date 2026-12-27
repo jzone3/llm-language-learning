@@ -8,6 +8,8 @@ const HEADING = "text-sm font-medium tracking-widest uppercase text-neutral-600"
 const LINK =
   "font-medium underline underline-offset-4 hover:text-neutral-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900";
 
+const [DEVIN, ...OTHER_ROUTES] = ROUTES;
+
 export default function Home() {
   return (
     <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-12 sm:px-6 sm:py-20">
@@ -23,13 +25,18 @@ export default function Home() {
         a couple of new ones.
       </p>
 
-      <section aria-labelledby="prompt-heading" className="mt-10">
-        <h2 id="prompt-heading" className={HEADING}>
-          Give your agent this
+      <section aria-labelledby="devin-heading" className="mt-10">
+        <h2 id="devin-heading" className={HEADING}>
+          Start with Devin
         </h2>
-        <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-neutral-300 bg-white p-4 sm:flex-row sm:items-center">
-          <p className="flex-1 font-mono text-sm leading-relaxed break-words text-neutral-900">{AGENT_PROMPT}</p>
-          <CopyButton text={AGENT_PROMPT} />
+        <div id={DEVIN.id} className="mt-3 rounded-2xl border border-neutral-300 bg-white p-5">
+          <p className="text-sm text-neutral-600">Lessons arrive by: {DEVIN.channel}</p>
+          <p className="mt-1 text-sm text-neutral-600">Needs: {DEVIN.needs}</p>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-neutral-800">
+            {DEVIN.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
         </div>
         <p className="mt-3 text-sm text-neutral-600 leading-relaxed">
           It asks your language, how much you know and when to text you, then sends the first lesson.
@@ -37,23 +44,16 @@ export default function Home() {
         </p>
       </section>
 
-      <section aria-labelledby="demo-heading" className="mt-16">
-        <h2 id="demo-heading" className={HEADING}>
-          What a day looks like
+      <section aria-labelledby="prompt-heading" className="mt-16">
+        <h2 id="prompt-heading" className={HEADING}>
+          Or give another agent this
         </h2>
-        <p className="mt-2 text-neutral-600">
-          A Hebrew learner on day 6. One short question at a time: you answer in a word, typed or spoken,
-          and the reply gives the answer and the next one.
-        </p>
-        <SampleChat />
-      </section>
-
-      <section aria-labelledby="routes-heading" className="mt-16">
-        <h2 id="routes-heading" className={HEADING}>
-          Pick the agent you have
-        </h2>
+        <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-neutral-300 bg-white p-4 sm:flex-row sm:items-center">
+          <p className="flex-1 font-mono text-sm leading-relaxed break-words text-neutral-900">{AGENT_PROMPT}</p>
+          <CopyButton text={AGENT_PROMPT} />
+        </div>
         <ul className="mt-6 flex flex-col gap-3">
-          {ROUTES.map((r) => (
+          {OTHER_ROUTES.map((r) => (
             <li key={r.id} id={r.id} className="rounded-xl border border-neutral-200 bg-white p-5">
               <h3 className="font-medium">{r.agent}</h3>
               <p className="mt-1 text-sm text-neutral-600">Lessons arrive by: {r.channel}</p>
@@ -66,6 +66,17 @@ export default function Home() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section aria-labelledby="demo-heading" className="mt-16">
+        <h2 id="demo-heading" className={HEADING}>
+          What a day looks like
+        </h2>
+        <p className="mt-2 text-neutral-600">
+          A Hebrew learner on day 6. One short question at a time: you answer in a word, typed or spoken,
+          and the reply gives the answer and the next one.
+        </p>
+        <SampleChat />
       </section>
 
       <section aria-labelledby="agent-heading" className="mt-16">

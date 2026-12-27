@@ -18,7 +18,7 @@ export type Route = {
 export const ROUTES: Route[] = [
   {
     id: "devin-bot",
-    agent: "A Devin Bot",
+    agent: "Devin",
     channel: "iMessage",
     needs: "A Devin account that is not on an Enterprise plan, with GitHub connected.",
     steps: [
@@ -93,7 +93,7 @@ export function agentGuideText(siteName: string, origin: string): string {
     "",
     "## If you are a person",
     "",
-    "Give your agent this:",
+    "Devin is the first choice: it texts lessons by iMessage and needs nothing else. With any other agent, give it this prompt:",
     "",
     `    ${AGENT_PROMPT}`,
     "",
