@@ -5,8 +5,6 @@ export const BOT_REPO_URL = `https://github.com/${BOT_REPO}`;
 
 export const AGENT_PROMPT = `Clone ${BOT_REPO_URL}, read its AGENTS.md and set up VocabText for me.`;
 
-export const DEVIN_PROMPT = "Set up VocabText";
-
 export type Route = {
   id: string;
   agent: string;
@@ -22,11 +20,8 @@ export const ROUTES: Route[] = [
     channel: "iMessage",
     needs: "A Devin account that is not on an Enterprise plan, with GitHub connected.",
     steps: [
-      `Install the plugin: in Devin open Customize > Plugins > Add plugin > From repository, enter ${BOT_REPO} and leave it following master.`,
-      "Create the Bot: in the sidebar's Bots section choose Create new Bot > Start from scratch.",
-      "Link your phone: in the Bot's settings open iMessage and send the text it prepares, or scan the QR code with your iPhone.",
-      `Text the Bot "${DEVIN_PROMPT}" and answer its questions.`,
-      "Approve the daily automation if the Bot shows a card for it.",
+      `Give a Devin Bot this URL: ${BOT_REPO_URL}`,
+      "Enable iMessage: in the Bot's settings open iMessage and send the text it prepares, or scan the QR code with your iPhone.",
     ],
   },
   {
