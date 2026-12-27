@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { CopyButton } from "@/components/CopyButton";
 import { SampleChat } from "@/components/SampleChat";
-import { AGENT_PROMPT, AGENT_STEPS, BOT_REPO_URL, LANGUAGES_LINE, ROUTES } from "@/lib/agentGuide";
+import { AGENT_PROMPT, AGENT_STEPS, BOT_REPO_URL, DEVIN_MESSAGE, LANGUAGES_LINE, ROUTES } from "@/lib/agentGuide";
 import { SITE_NAME } from "@/lib/site";
 
 const HEADING = "text-sm font-medium tracking-widest uppercase text-neutral-600";
@@ -39,10 +39,10 @@ export default function Home() {
           <p className="mt-1 text-sm text-neutral-600">Needs: {DEVIN.needs}</p>
           <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-neutral-800">
             <li>
-              Give a Devin Bot this URL:
+              Give a Devin Bot this message:
               <span className="mt-2 mb-1 flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 sm:flex-row sm:items-center">
-                <span className="flex-1 font-mono break-all text-neutral-900">{BOT_REPO_URL}</span>
-                <CopyButton text={BOT_REPO_URL} />
+                <span className="flex-1 font-mono break-words text-neutral-900">{DEVIN_MESSAGE}</span>
+                <CopyButton text={DEVIN_MESSAGE} />
               </span>
             </li>
             {DEVIN.steps.slice(1).map((s) => (
