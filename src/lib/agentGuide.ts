@@ -3,6 +3,8 @@
 export const BOT_REPO = "jzone3/language-bot";
 export const BOT_REPO_URL = `https://github.com/${BOT_REPO}`;
 
+export const DEVIN_MESSAGE = `${BOT_REPO_URL} Set up VocabText for me by following the instructions in this repo.`;
+
 export const AGENT_PROMPT = `Clone ${BOT_REPO_URL}, read its AGENTS.md and set up VocabText for me.`;
 
 export type Route = {
@@ -20,7 +22,7 @@ export const ROUTES: Route[] = [
     channel: "iMessage",
     needs: "A Devin account that is not on an Enterprise plan, with GitHub connected.",
     steps: [
-      `Give a Devin Bot this URL: ${BOT_REPO_URL}`,
+      `Give a Devin Bot this message: ${DEVIN_MESSAGE}`,
       "Enable iMessage: in the Bot's settings open iMessage and send the text it prepares, or scan the QR code with your iPhone.",
     ],
   },
