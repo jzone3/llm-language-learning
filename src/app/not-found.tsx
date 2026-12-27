@@ -13,7 +13,7 @@ export default function NotFound() {
         href="/"
         className="mt-8 w-fit rounded-xl bg-neutral-900 px-6 py-3 text-base font-medium text-white hover:bg-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
       >
-        Back to signup
+        Back to home
       </Link>
     </main>
   );

@@ -21,7 +21,7 @@ export function SiteFooter() {
         ))}
       </nav>
       <p className="mt-3 text-center">
-        Messages arrive on WhatsApp. Reply STOP anytime to unsubscribe. Not affiliated with WhatsApp or Meta.
+        On WhatsApp, reply STOP anytime to unsubscribe. Not affiliated with WhatsApp or Meta.
       </p>
     </footer>
   );
