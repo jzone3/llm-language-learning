@@ -32,10 +32,10 @@ export default function OpenGraphImage() {
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 24, maxWidth: 640 }}>
             <div style={{ fontSize: 68, fontWeight: 700, lineHeight: 1.05, letterSpacing: -2 }}>
-              Learn a language one WhatsApp quiz a day.
+              Learn a language with the agent you already use.
             </div>
             <div style={{ fontSize: 28, color: "#525252", lineHeight: 1.35 }}>
-              Reply by text or voice note. Spaced repetition does the rest. 10 languages, including Hebrew.
+              Hand your AI agent the instructions. It texts you a quiz every day. 10 languages.
             </div>
           </div>
         </div>

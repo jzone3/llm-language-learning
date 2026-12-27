@@ -1,9 +1,9 @@
 export const SITE_NAME = "VocabText";
 
-export const SITE_TAGLINE = "Learn a language one WhatsApp quiz a day";
+export const SITE_TAGLINE = "Learn a language with the agent you already use";
 
 export const SITE_DESCRIPTION =
-  "A short vocabulary quiz on WhatsApp every morning. Reply by text or voice note, get instant feedback, and spaced repetition (FSRS) brings each word back right before you forget it. 10 languages, including Hebrew.";
+  "Instructions that turn your AI agent into a daily vocabulary tutor. It texts you a short quiz every day, by iMessage or SMS, and spaced repetition (FSRS) brings each word back right before you forget it. 10 languages, including Hebrew.";
 
 /**
  * Canonical origin for absolute URLs (metadata, sitemap, robots).

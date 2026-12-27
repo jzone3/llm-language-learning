@@ -27,6 +27,8 @@ export const metadata: Metadata = {
   keywords: [
     "language learning",
     "vocabulary",
+    "AI agent",
+    "iMessage",
     "WhatsApp",
     "spaced repetition",
     "FSRS",
