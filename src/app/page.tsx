@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { CopyButton } from "@/components/CopyButton";
 import { SampleChat } from "@/components/SampleChat";
@@ -30,6 +31,10 @@ export default function Home() {
           Start with Devin
         </h2>
         <div id={DEVIN.id} className="mt-3 rounded-2xl border border-neutral-300 bg-white p-5">
+          <div className="mb-3 flex items-center gap-2.5">
+            <Image src="/devin-logo.svg" alt="" width={32} height={32} unoptimized />
+            <p className="text-lg font-semibold tracking-tight">Devin</p>
+          </div>
           <p className="text-sm text-neutral-600">Lessons arrive by: {DEVIN.channel}</p>
           <p className="mt-1 text-sm text-neutral-600">Needs: {DEVIN.needs}</p>
           <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-neutral-800">
