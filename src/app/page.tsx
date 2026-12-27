@@ -38,7 +38,14 @@ export default function Home() {
           <p className="text-sm text-neutral-600">Lessons arrive by: {DEVIN.channel}</p>
           <p className="mt-1 text-sm text-neutral-600">Needs: {DEVIN.needs}</p>
           <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-neutral-800">
-            {DEVIN.steps.map((s) => (
+            <li>
+              Give a Devin Bot this URL:
+              <span className="mt-2 mb-1 flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 sm:flex-row sm:items-center">
+                <span className="flex-1 font-mono break-all text-neutral-900">{BOT_REPO_URL}</span>
+                <CopyButton text={BOT_REPO_URL} />
+              </span>
+            </li>
+            {DEVIN.steps.slice(1).map((s) => (
               <li key={s}>{s}</li>
             ))}
           </ol>
